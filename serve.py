@@ -12,7 +12,8 @@ from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from scan import MAX_TEXT, OUT_DIR, REPO, extract_tables, is_secret, package_of, require_config, skip_source
+from project import Project
+from scan import CONFIG, MAX_TEXT, OUT_DIR, PROJECT, REPO, extract_tables, is_secret, require_config
 
 
 def run(*args, timeout=15):
@@ -83,7 +84,8 @@ def can_read(path):
     name = Path(path).name
     return (
         bool(parts) and not Path(path).is_absolute() and ".." not in parts
-        and not skip_source(path) and not is_secret(Path(path))
+        # Git lists what is reviewed, so a folder called "dist" or "coverage" is source here.
+        and "node_modules" not in parts and not PROJECT.is_generated(path) and not is_secret(Path(path))
         and (not name.startswith(".env.") or name.endswith(".example"))
     )
 
@@ -181,9 +183,11 @@ def file_sides(base, head, row):
 def impact(base, head, rows):
     packages, tables = {}, set()
     schema_unavailable = False
+    # Read again for each comparison: the notes can change while the server runs.
+    project = Project(REPO, CONFIG)
     for row in rows:
         paths = {row["path"], row["oldPath"]}
-        for pkg in {package_of(path) for path in paths}:
+        for pkg in {project.package_of(path) for path in paths}:
             packages[pkg] = packages.get(pkg, 0) + 1
         if any(path.endswith("schema.ts") for path in paths):
             old, new, error = file_sides(base, head, row)
@@ -314,11 +318,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(json.dumps({"error": str(error)}).encode(), "application/json", 400)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int, nargs="?", default=8793)
-    port = parser.parse_args().port
+    port = parser.parse_args(argv).port
     require_config()
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"Specx: http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

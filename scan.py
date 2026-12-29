@@ -2,7 +2,8 @@
 """Read a TypeScript project and write a clickable map next to this script.
 
 First picture only: workspace imports, top-level symbols, Drizzle tables.
-Which project, its packages and its import rules come from specx.local.json (start from specx.example.json).
+Which project comes from specx.local.json (start from specx.example.json).
+Its packages and its import rules come from its own notes, or from that file when no note declares a package.
 Regenerate with: python3 scan.py
 """
 
@@ -16,9 +17,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from project import SOURCES, Project, external_name, is_test, line_of
+
 OUT_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = OUT_DIR / "specx.local.json"
-SKIP_DIRS = {"node_modules", "dist", "coverage", ".git", "__pycache__"}
 MAX_TEXT = 400_000
 
 
@@ -29,26 +31,8 @@ def read_config(path: Path) -> dict:
 
 CONFIG = read_config(CONFIG_FILE)
 REPO = Path(CONFIG.get("repo", OUT_DIR)).expanduser()
-# Runtime dumps. Listed files are the project; these trees are generated media and scratch.
-GENERATED = tuple(CONFIG.get("generated", []))
-# Images the project builds itself. They are not dependencies.
-OWN_IMAGES = tuple(CONFIG.get("own_images", []))
-# Exports only a test file may import.
-TEST_ONLY = tuple(CONFIG.get("test_only", []))
-PACKAGES = {
-	**{item["name"]: item for item in CONFIG.get("packages", [])},
-	"root": {"path": "", **CONFIG.get("root", {})},
-}
-# The first match wins, so a folder inside another package's folder goes before it.
-PACKAGE_PREFIXES = tuple((item["path"], item["name"]) for item in CONFIG.get("packages", []))
-# Same-package imports are always fine. An edge outside this list is shown, not judged.
-# A package without a "may_import" has no rule; an empty list means it may import nothing in the workspace.
-MAY_IMPORT = {name: item["may_import"] for name, item in PACKAGES.items() if "may_import" in item}
+PROJECT = Project(REPO, CONFIG)
 
-IMPORT_FROM = re.compile(
-	r"""(?m)^[ \t]*(?P<kind>import|export)\s+(?:type\s+)?(?P<clause>[\s\S]*?)\sfrom\s+['"](?P<spec>[^'"]+)['"]"""
-)
-DYNAMIC_IMPORT = re.compile(r"""import\(\s*['"]([^'"]+)['"]\s*\)""")
 DIRECT_EXPORT = re.compile(
 	r"^(?P<export>export\s+)?(?:default\s+)?(?:async\s+)?(?P<kind>function\*?|class|const|let|var|type|interface|enum)\s+(?P<name>\w+)",
 	re.M,
@@ -71,30 +55,11 @@ def rel(path: Path) -> str:
 	return path.relative_to(REPO).as_posix()
 
 
-def package_of(path: str) -> str:
-	for prefix, name in PACKAGE_PREFIXES:
-		if path.startswith(prefix):
-			return name
-	return "root"
-
-
-def is_generated(rel_path: str) -> bool:
-	return any(rel_path == item or rel_path.startswith(item + "/") for item in GENERATED)
-
-
 def is_secret(path: Path) -> bool:
 	name = path.name
 	if name in {".env", ".env.local"}:
 		return True
 	return name.endswith("_env") and ".example" not in name
-
-
-def skip_source(rel_path: str) -> bool:
-	"""Listed in the tree, not loaded into the editor. These trees are big enough to break the page."""
-	parts = set(rel_path.split("/"))
-	if parts & SKIP_DIRS:
-		return True
-	return is_generated(rel_path)
 
 
 def walk_repo() -> tuple[list[Path], list[str]]:
@@ -138,8 +103,8 @@ COMPOSE_FILES = (
 
 def read_json_file(path: Path) -> dict | None:
 	try:
-		data = json.loads(path.read_text())
-	except (OSError, json.JSONDecodeError):
+		data = json.loads(path.read_text(encoding="utf-8-sig"))
+	except (OSError, ValueError):
 		return None
 	return data if isinstance(data, dict) else None
 
@@ -150,7 +115,7 @@ def manifest_package_files(files: list[Path], name: str) -> list[Path]:
 		if path.name != name:
 			continue
 		rel_path = rel(path)
-		if skip_source(rel_path) or "node_modules" in rel_path.split("/"):
+		if PROJECT.skip_source(rel_path) or "node_modules" in rel_path.split("/"):
 			continue
 		found.append(path)
 	return found
@@ -209,15 +174,14 @@ def compose_image_rows() -> list[dict]:
 	rows: list[dict] = []
 	seen: set[str] = set()
 	for name in COMPOSE_FILES:
-		path = REPO / name
-		if not path.is_file():
+		if not (REPO / name).is_file():
 			continue
-		for line in path.read_text(errors="replace").splitlines():
+		for line in (PROJECT.read(name) or "").splitlines():
 			stripped = line.split("#", 1)[0].strip()
 			if not stripped.startswith("image:"):
 				continue
 			image = stripped.removeprefix("image:").strip().strip("'\"")
-			if not image or image.startswith(OWN_IMAGES) or image in seen:
+			if not image or image.startswith(PROJECT.own_images) or image in seen:
 				continue
 			seen.add(image)
 			image_name, _, tag = image.partition(":")
@@ -227,10 +191,9 @@ def compose_image_rows() -> list[dict]:
 
 
 def dockerfile_base() -> str:
-	path = REPO / "Dockerfile"
-	if not path.is_file():
+	if not (REPO / "Dockerfile").is_file():
 		return ""
-	for line in path.read_text(errors="replace").splitlines():
+	for line in (PROJECT.read("Dockerfile") or "").splitlines():
 		stripped = line.split("#", 1)[0].strip()
 		if stripped.upper().startswith("FROM "):
 			parts = stripped.split()
@@ -283,7 +246,7 @@ def language_counts(files: list[Path]) -> list[dict]:
 	counts: dict[str, int] = defaultdict(int)
 	for path in files:
 		rel_path = rel(path)
-		if skip_source(rel_path):
+		if PROJECT.skip_source(rel_path):
 			continue
 		lang = LANGS.get(path.suffix.lower())
 		if lang:
@@ -343,93 +306,20 @@ def read_text_source(path: Path) -> str | None:
 	if is_secret(path):
 		return None
 	try:
-		size = path.stat().st_size
+		if path.stat().st_size > MAX_TEXT:
+			return None
+		raw = path.read_bytes()
 	except OSError:
 		return None
-	if size > MAX_TEXT:
-		return None
-	raw = path.read_bytes()
 	if b"\0" in raw[:8192]:
 		return None
 	return raw.decode("utf-8", errors="replace")
 
 
-def walk_sources(files: list[Path]) -> list[Path]:
-	return [
-		path for path in files
-		if path.suffix in {".ts", ".tsx"} and not skip_source(rel(path))
-	]
-
-
-def read_package_exports() -> dict[str, dict[str, str]]:
-	"""Workspace package name → subpath export → source file relative to repo."""
-	entries: dict[str, dict[str, str]] = {}
-	for prefix, pkg_name in PACKAGE_PREFIXES:
-		pkg_json = REPO / prefix.rstrip("/") / "package.json"
-		if not pkg_json.is_file():
-			continue
-		data = json.loads(pkg_json.read_text())
-		raw = data.get("exports") or {".": data.get("types") or data.get("main") or "./src/index.ts"}
-		mapped: dict[str, str] = {}
-		for key, target in raw.items():
-			if isinstance(target, dict):
-				target = target.get("default") or target.get("types")
-			if not isinstance(target, str):
-				continue
-			src = dist_to_src(prefix.rstrip("/"), target)
-			if src:
-				mapped[key] = src
-		if "." not in mapped:
-			fallback = prefix.rstrip("/") + "/src/index.ts"
-			if (REPO / fallback).is_file():
-				mapped["."] = fallback
-		entries[data.get("name") or pkg_name] = mapped
-	return entries
-
-
-def dist_to_src(pkg_dir: str, target: str) -> str | None:
-	target = target.removeprefix("./")
-	target = target.replace("dist/", "src/", 1)
-	target = re.sub(r"\.d\.ts$", ".ts", target)
-	target = re.sub(r"\.js$", ".ts", target)
-	return existing_ts(f"{pkg_dir}/{target}")
-
-
-def existing_ts(path: str) -> str | None:
-	path = path.removesuffix(".js")
-	candidates = [
-		path,
-		path + ".ts",
-		path + ".tsx",
-		path + ".mts",
-		path + "/index.ts",
-		path + "/index.tsx",
-	]
-	for cand in candidates:
-		if (REPO / cand).is_file():
-			return cand
-	return None
-
-
-def resolve_spec(from_file: str, spec: str, exports: dict[str, dict[str, str]]) -> tuple[str | None, str | None]:
-	"""Return (package id or None, resolved file or None). External spec → (None, None)."""
-	if spec.startswith("."):
-		base = os.path.normpath(os.path.join(os.path.dirname(from_file), spec)).replace("\\", "/")
-		if base.startswith("../"):
-			resolved = existing_ts(base)
-		else:
-			resolved = existing_ts(base)
-		if resolved:
-			return package_of(resolved), resolved
-		return package_of(from_file), None
-	for pkg_name, subpaths in exports.items():
-		if spec == pkg_name:
-			return pkg_name, subpaths.get(".")
-		prefix = pkg_name + "/"
-		if spec.startswith(prefix):
-			sub = "./" + spec[len(prefix) :]
-			return pkg_name, subpaths.get(sub)
-	return None, None
+def walk_sources(files: list[Path]) -> list[str]:
+	"""Every TypeScript file, one git ignores too. The files of the check are added, so one the walk cannot reach is still named as not read."""
+	walked = [path for path in map(rel, files) if path.endswith(SOURCES) and not PROJECT.skip_source(path)]
+	return list(dict.fromkeys(walked + PROJECT.sources()))
 
 
 def names_in(clause: str) -> list[tuple[str, str]]:
@@ -482,10 +372,6 @@ SKIP_METHOD = {
 METHOD = re.compile(
 	r"(?m)^(?P<ws>[ \t]+)(?P<prefix>(?:public |private |protected |override |readonly |static |async |get |set |declare |abstract )*)(?P<name>#?\w+)\s*(?:<[^;\n{]*>)?\s*\("
 )
-
-
-def line_of(text: str, index: int) -> int:
-	return text.count("\n", 0, index) + 1
 
 
 def declaration_end(text: str, start: int) -> tuple[int, bool]:
@@ -740,32 +626,20 @@ def extract_tables(path: str, text: str, *, include_source: bool = False) -> lis
 	return tables
 
 
-def external_name(spec: str) -> str:
-	if spec.startswith("node:"):
-		return "node:"
-	if spec.startswith("@"):
-		scope, _, rest = spec.partition("/")
-		name, _, _ = rest.partition("/")
-		return f"{scope}/{name}" if name else scope
-	return spec.split("/")[0]
-
-
 def scan() -> dict:
-	exports = read_package_exports()
 	repo_files, repo_dirs = walk_repo()
 	raw_files: dict[str, dict] = {}
 	tables: list[dict] = []
-	for path in walk_sources(repo_files):
-		text = path.read_text(errors="replace")
-		rel_path = rel(path)
+	for rel_path in walk_sources(repo_files):
+		text = PROJECT.read(rel_path)
+		if text is None:
+			continue
 		direct: set[str] = set()
 		stars: list[str] = []
 		reexports: list[tuple[str, str, str]] = []
 		imports: list[dict] = []
-		for match in IMPORT_FROM.finditer(text):
-			spec = match.group("spec")
-			clause = match.group("clause").strip()
-			kind = match.group("kind")
+		for item in PROJECT.imports(rel_path, text):
+			spec, kind, clause = item["specifier"], item.pop("kind"), item.pop("clause")
 			if kind == "export" and clause.startswith("*"):
 				stars.append(spec)
 			elif kind == "export":
@@ -774,37 +648,18 @@ def scan() -> dict:
 					for local, exported in brace_exports(brace.group(1)):
 						reexports.append((local, exported, spec))
 						direct.add(exported)
-			names = names_in(clause)
-			pkg, resolved = resolve_spec(rel_path, spec, exports)
-			imports.append(
-				{
-					"specifier": spec,
-					"package": pkg,
-					"resolved": resolved,
-					"external": pkg is None and not spec.startswith("."),
-					"names": [{"name": original, "local": local} for original, local in names],
-				}
-			)
-		for spec in DYNAMIC_IMPORT.findall(text):
-			pkg, resolved = resolve_spec(rel_path, spec, exports)
-			imports.append(
-				{
-					"specifier": spec,
-					"package": pkg,
-					"resolved": resolved,
-					"external": pkg is None and not spec.startswith("."),
-					"names": [],
-					"dynamic": True,
-				}
-			)
+			item["external"] = item["package"] is None and not spec.startswith(".")
+			item["names"] = [{"name": original, "local": local} for original, local in names_in(clause)]
+			item["dynamic"] = kind == "call"
+			imports.append(item)
 		symbols = top_level_symbols(text)
 		for symbol in symbols:
 			if symbol["visibility"] == "public" and not symbol.get("parent"):
 				direct.add(symbol["name"])
 		raw_files[rel_path] = {
 			"path": rel_path,
-			"package": package_of(rel_path),
-			"test": rel_path.endswith(".test.ts") or rel_path.endswith(".test.tsx"),
+			"package": PROJECT.package_of(rel_path),
+			"test": is_test(rel_path),
 			"symbols": symbols,
 			"_source": text,
 			"imports": imports,
@@ -815,7 +670,7 @@ def scan() -> dict:
 		if rel_path.endswith("schema.ts"):
 			tables.extend(extract_tables(rel_path, text))
 
-	export_map = build_export_map(raw_files, exports)
+	export_map = build_export_map(raw_files)
 
 	files_out = []
 	outside = []
@@ -837,11 +692,26 @@ def scan() -> dict:
 				"package": item["package"],
 				"resolved": resolved,
 				"external": item["external"],
-				"dynamic": item.get("dynamic", False),
+				"dynamic": item["dynamic"],
 				"names": bound,
 			}
 			clean_imports.append(clean)
 			dst = item["package"]
+			names = [n["name"] for n in item["names"]]
+			reasons = PROJECT.why_not(info["path"], item)
+			for why in reasons:
+				outside.append(
+					{
+						"file": info["path"],
+						"line": item["line"],
+						"from": src_pkg,
+						"to": dst,
+						"specifier": item["specifier"],
+						"names": names,
+						"test": info["test"],
+						"why": why,
+					}
+				)
 			if item["external"] and item["package"] is None:
 				external_counts[src_pkg][external_name(item["specifier"])] += 1
 				continue
@@ -850,27 +720,15 @@ def scan() -> dict:
 			key = (src_pkg, dst)
 			bucket = edge_bucket.setdefault(key, {"imports": 0, "outside": 0, "files": []})
 			bucket["imports"] += 1
-			why = outside_reason(src_pkg, dst, item["specifier"], info["path"])
 			entry = {
 				"file": info["path"],
 				"specifier": item["specifier"],
-				"names": [n["name"] for n in item["names"]],
+				"names": names,
 				"test": info["test"],
 			}
-			if why:
+			if reasons:
 				bucket["outside"] += 1
-				entry["why"] = why
-				outside.append(
-					{
-						"file": info["path"],
-						"from": src_pkg,
-						"to": dst,
-						"specifier": item["specifier"],
-						"names": entry["names"],
-						"test": info["test"],
-						"why": why,
-					}
-				)
+				entry["why"] = reasons
 			bucket["files"].append(entry)
 		info["imports"] = clean_imports
 		files_out.append({k: v for k, v in info.items() if not k.startswith("_")})
@@ -902,17 +760,19 @@ def scan() -> dict:
 		table["imported_by"] = users
 
 	packages = []
-	for pkg in [name for _, name in PACKAGE_PREFIXES] + ["root"]:
+	for item in PROJECT.packages:
+		pkg = item["name"]
 		pkg_files = [f for f in files_out if f["package"] == pkg]
-		if not pkg_files:
+		# A folder with a note is on the map even when it has no TypeScript.
+		if not pkg_files and item["path"].rstrip("/") not in PROJECT.notes:
 			continue
 		counts = external_counts.get(pkg, {})
 		packages.append(
 			{
 				"id": pkg,
-				"path": PACKAGES[pkg]["path"],
-				"role": PACKAGES[pkg].get("role", ""),
-				"at": PACKAGES[pkg].get("at"),
+				"path": item["path"],
+				"role": item.get("role", ""),
+				"at": item.get("at"),
 				"files": len(pkg_files),
 				"tests": sum(1 for f in pkg_files if f["test"]),
 				"externals": [
@@ -931,7 +791,7 @@ def scan() -> dict:
 	tree = sorted(rel(path) for path in repo_files)
 	for path in repo_files:
 		rel_path = rel(path)
-		if rel_path in sources or skip_source(rel_path):
+		if rel_path in sources or PROJECT.skip_source(rel_path):
 			continue
 		text = read_text_source(path)
 		if text is not None:
@@ -943,9 +803,11 @@ def scan() -> dict:
 		"name": CONFIG.get("name", REPO.name),
 		"file_count": len(files_out),
 		"packages": packages,
-		"rules": [{"package": pkg, "may_import": allowed} for pkg, allowed in MAY_IMPORT.items()],
+		"rules": PROJECT.rules(),
 		"edges": edges,
 		"outside": outside,
+		"note_problems": PROJECT.problems,
+		"notes": {target: note.body for target, note in PROJECT.notes.items() if note.body},
 		"files": files_out,
 		"tree": tree,
 		"dirs": repo_dirs,
@@ -955,16 +817,7 @@ def scan() -> dict:
 	}, sources
 
 
-def outside_reason(src: str, dst: str, spec: str, file: str) -> str | None:
-	if spec.startswith(TEST_ONLY) and not file.endswith((".test.ts", ".test.tsx")):
-		return f"production file imports {next(item for item in TEST_ONLY if spec.startswith(item))}"
-	allowed = MAY_IMPORT.get(src)
-	if allowed is not None and dst not in allowed:
-		return f"{src} is only set to import {', '.join(allowed) or 'nothing in the workspace'}"
-	return None
-
-
-def build_export_map(raw_files: dict[str, dict], exports: dict[str, dict[str, str]]) -> dict[str, dict[str, str | None]]:
+def build_export_map(raw_files: dict[str, dict]) -> dict[str, dict[str, str | None]]:
 	memo: dict[str, dict[str, str | None]] = {}
 
 	def walk(path: str, stack: set[str]) -> dict[str, str | None]:
@@ -976,13 +829,13 @@ def build_export_map(raw_files: dict[str, dict], exports: dict[str, dict[str, st
 		info = raw_files[path]
 		out: dict[str, str | None] = {name: path for name in info["_direct"]}
 		for spec in info["_stars"]:
-			_pkg, target = resolve_spec(path, spec, exports)
+			_pkg, target = PROJECT.resolve(path, spec)
 			if not target:
 				continue
 			for name, origin in walk(target, stack).items():
 				out.setdefault(name, origin)
 		for local, exported, spec in info["_reexports"]:
-			_pkg, target = resolve_spec(path, spec, exports)
+			_pkg, target = PROJECT.resolve(path, spec)
 			if target:
 				out[exported] = walk(target, stack).get(local, target)
 			else:
@@ -1015,6 +868,11 @@ def main() -> None:
 	(OUT_DIR / "index.html").write_text(page)
 	outside = len(graph["outside"])
 	print(f"files {graph['file_count']}  tree {len(graph['tree'])}  tables {len(graph['tables'])}  outside-rule edges {outside}")
+	if PROJECT.notes:
+		source = "the notes" if PROJECT.declared else CONFIG_FILE.name
+		print(f"notes {len(PROJECT.notes)}  problems in them {len(PROJECT.problems)}  packages and rules from {source}")
+	for path in PROJECT.unread:
+		print(f"could not read {path}")
 	print(OUT_DIR / "index.html")
 
 

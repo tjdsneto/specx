@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import scan
 import serve
 
 
@@ -14,7 +13,7 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.repo = Path(temp.name).resolve()
         self.enterContext(patch.object(serve, "REPO", self.repo))
-        self.enterContext(patch.object(scan, "PACKAGE_PREFIXES", (("shared/", "@demo/shared"),)))
+        self.enterContext(patch.object(serve, "CONFIG", {"packages": [{"path": "shared/", "name": "@demo/shared"}]}))
         serve.git("init", "-q", "-b", "fixture")
         serve.git("config", "user.email", "specx@example.invalid")
         serve.git("config", "user.name", "Specx Test")
@@ -93,6 +92,12 @@ export const owners = pgTable("owners", {
         self.assertEqual(added["hunks"][0]["rows"], [[None, "", 1, "no trailing newline", True]])
         self.assertFalse(serve.split_hunks(self.base, head, rows["renamed tab\t.ts"])["hunks"])
 
+    def test_a_note_written_while_the_server_runs_names_the_package(self):
+        self.write("shared.specx.md", '---\npackage: "@demo/types"\n---\n')
+        self.write("shared/src/new.ts", "export const a = 1;\n")
+        rows = serve.changes(self.base, "WORKING")
+        self.assertEqual(serve.impact(self.base, "WORKING", rows)["packages"], {"root": 1, "@demo/types": 1})
+
     def test_working_changes_include_staged_and_untracked_but_not_ignored(self):
         serve.git("rm", "-q", "delete-me.ts")
         self.write("delete-me.ts", "recreated after staged deletion\n")
@@ -104,6 +109,13 @@ export const owners = pgTable("owners", {
             "delete-me.ts": "M", "new file.ts": "A", ".env.local": "A",
         })
         self.assertIn("excluded", serve.split_hunks(self.base, "WORKING", rows[".env.local"])["notice"])
+
+    def test_a_folder_called_dist_is_shown_and_an_installed_package_is_not(self):
+        for name in ("web/dist/a.ts", "node_modules/kit/a.ts"):
+            self.write(name, "export const a = 1;\n")
+        rows = {row["path"]: row for row in serve.changes(self.base, "WORKING")}
+        self.assertEqual(serve.split_hunks(self.base, "WORKING", rows["web/dist/a.ts"])["notice"], "")
+        self.assertIn("excluded", serve.split_hunks(self.base, "WORKING", rows["node_modules/kit/a.ts"])["notice"])
 
     def test_pr_compares_from_common_ancestor_and_excludes_base_only_changes(self):
         serve.git("switch", "-qc", "pr-head")

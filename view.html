@@ -770,7 +770,8 @@ const wires = document.getElementById("wires");
 const detail = document.getElementById("detail");
 const pkgById = Object.fromEntries(DATA.packages.map((p) => [p.id, p]));
 const fileByPath = Object.fromEntries(DATA.files.map((f) => [f.path, f]));
-const outsidePaths = new Set(DATA.outside.map((row) => row.file));
+const disagreements = [...DATA.outside, ...DATA.note_problems];
+const outsidePaths = new Set(disagreements.map((row) => row.file));
 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { saved = {}; }
@@ -1006,13 +1007,13 @@ function fitIfUnseen() {
 
 function renderOutside() {
 	const host = document.getElementById("outside");
-	if (!DATA.outside.length) {
+	if (!disagreements.length) {
 		host.innerHTML = `<p class="muted">Every workspace import sits inside the current rules.</p>`;
 		return;
 	}
-	host.innerHTML = DATA.outside.map((row) => `
+	host.innerHTML = disagreements.map((row) => `
 		<button type="button" class="row" data-file="${esc(row.file)}">
-			<b>${esc(row.file)}</b>
+			<b>${esc(row.file)}:${row.line}</b>
 			<span class="why">${esc(row.why)}</span>
 		</button>
 	`).join("");
@@ -1152,7 +1153,7 @@ function renderProject() {
 function renderRules() {
 	document.getElementById("rules").innerHTML = DATA.rules.map((rule) => `
 		<div class="rule"><b>${esc(rule.package)}</b>
-			<span class="muted"> may import ${rule.may_import.length ? esc(rule.may_import.join(", ")) : "no other workspace package"}</span>
+			<span class="muted"> ${rule.only_tests ? "may be imported only by a test" : `may import ${rule.may_import.length ? esc(rule.may_import.join(", ")) : "no other workspace package"}`}</span>
 		</div>
 	`).join("");
 }
@@ -1331,8 +1332,9 @@ function renderTree() {
 	host.innerHTML = html || `<p class="tree-empty">No matching files</p>`;
 	host.querySelectorAll("[data-dir]").forEach((btn) => {
 		btn.addEventListener("click", () => {
-			if (query) return;
 			const dir = btn.dataset.dir;
+			if (noteText(dir)) showFolder(dir);
+			if (query) return;
 			if (openDirs.has(dir)) openDirs.delete(dir);
 			else openDirs.add(dir);
 			renderTree();
@@ -1887,6 +1889,26 @@ function select(next) {
 	} else if (next.type === "edge") showEdge(next.from, next.to);
 }
 
+/** The note of a file or a folder, as it was written. Nothing when it has none. */
+function noteText(path) {
+	const text = Object.hasOwn(DATA.notes, path) ? DATA.notes[path] : "";
+	return text && text.split(/\n\s*\n/).map((part) => `<p>${esc(part).replace(/\n/g, "<br>")}</p>`).join("");
+}
+
+/** Only the panel changes, so opening a folder does not close the file that is open. */
+function showFolder(path) {
+	const pkg = DATA.packages.find((item) => item.path === `${path}/`);
+	if (pkg) {
+		showPackage(pkg.id);
+		return;
+	}
+	detail.innerHTML = `
+		<h3>${esc(path.split("/").pop())}</h3>
+		<p class="role">${esc(path)}</p>
+		${noteText(path)}
+	`;
+}
+
 function showPackage(id) {
 	const pkg = pkgById[id];
 	const files = DATA.files.filter((file) => file.package === id && !file.test);
@@ -1895,7 +1917,7 @@ function showPackage(id) {
 	const outgoing = DATA.edges.filter((edge) => edge.from === id);
 	detail.innerHTML = `
 		<h3>${esc(id)}</h3>
-		<p class="role">${esc(pkg.role)}</p>
+		${noteText(pkg.path.replace(/\/$/, "")) || `<p class="role">${esc(pkg.role)}</p>`}
 		<p class="muted">${pkg.files} files · ${pkg.tests} tests</p>
 		<h2>Installed packages it imports</h2>
 		<div class="chips">${pkg.externals.slice(0, 18).map((item) => `<span class="chip">${esc(item.name)} <span class="muted">${item.count}</span></span>`).join("") || `<span class="muted">none</span>`}</div>
@@ -1927,6 +1949,7 @@ function showFile(path, symbol) {
 		detail.innerHTML = `
 			<h3>${esc(path.split("/").pop())}</h3>
 			<p class="role">${esc(path)}</p>
+			${noteText(path)}
 			<p class="muted">In the tree. The map still follows the TypeScript.</p>
 		`;
 		return;
@@ -1939,6 +1962,7 @@ function showFile(path, symbol) {
 		<button type="button" class="back" data-pkg="${esc(file.package)}">${esc(file.package)}</button>
 		<h3>${esc(path.split("/").pop())}</h3>
 		<p class="role">${esc(path)}${file.test ? " · test" : ""}</p>
+		${noteText(path)}
 		<p class="legend">Click a symbol to mark it in the file. The package card on the map is the one that holds this file.</p>
 		<h2>Public</h2>
 		<div class="chips" id="syms">${pubs.map((item) => chip(path, item)).join("") || `<span class="muted">none</span>`}</div>
@@ -1999,7 +2023,7 @@ function showEdge(from, to) {
 		<ul class="plain">${edge.files.map((file) => `
 			<li><button type="button" data-file="${esc(file.file)}">${esc(file.file)}</button>
 			<span class="muted">${esc(file.names.join(", ") || file.specifier)}${file.test ? " · test" : ""}</span>
-			${file.why ? `<span class="why">${esc(file.why)}</span>` : ""}</li>
+			${(file.why || []).map((why) => `<span class="why">${esc(why)}</span>`).join("")}</li>
 		`).join("")}</ul>
 	`;
 	wireDetail();
@@ -2123,7 +2147,7 @@ setupCamera();
 setupSearch();
 setupPages();
 setupEditor();
-detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports. Rust is an import outside the first-guess rules.</p>`;
+detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports. Rust is an import outside the rules.</p>`;
 requestAnimationFrame(fitIfUnseen);
 </script>
 <script src="review.js"></script>

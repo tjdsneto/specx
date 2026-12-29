@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""A map of a codebase, and a check of the notes it keeps about itself."""
+
+from __future__ import annotations
+
+import sys
+import traceback
+from argparse import ArgumentParser
+from pathlib import Path
+
+from project import Project, git
+
+AGREES, DISAGREES, COULD_NOT_CHECK = 0, 1, 2
+# How many of the names that Specx could not follow are printed.
+LISTED = 10
+
+
+def cannot(why: str) -> int:
+	print(f"specx: {why}", file=sys.stderr)
+	return COULD_NOT_CHECK
+
+
+def count(number: int, thing: str) -> str:
+	return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
+def check(folder: Path) -> int:
+	if not folder.is_dir():
+		return cannot(f"there is no folder {folder}")
+	top, why, _ = git(folder, "rev-parse", "--show-toplevel")
+	if not top.strip():
+		return cannot(f"{folder} is not a git checkout ({why or 'it has no working tree'})")
+	project = Project(Path(top.rstrip("\n")))
+	if project.git_error:
+		return cannot(f"git cannot list the files of {project.repo}: {project.git_error}")
+	if not (project.notes or project.problems or project.unread):
+		return cannot(f"{project.repo} has no notes to check. The README of Specx says how to write one.")
+
+	found, files, not_opened, unplaced = project.check()
+	for row in found:
+		print(f"{row['file']}:{row['line']}: {row['why']}")
+	for path in project.unread:
+		print(f"{path}:1: could not be read, so it was not checked")
+	if unplaced:
+		print_unplaced(unplaced)
+
+	left_out = []
+	if project.unread:
+		left_out.append(f"{count(len(project.unread), 'path')} could not be read")
+	if unplaced:
+		left_out.append(f"{count(len(unplaced), 'import')} could not be checked")
+	if not_opened:
+		kinds = ", ".join(f"{number} {end}" for end, number in not_opened.most_common())
+		left_out.append(f"{count(sum(not_opened.values()), 'other source file')} not opened, because Specx reads only .ts and .tsx ({kinds})")
+	if not files:
+		result = "No code was checked, because no .ts or .tsx file was read"
+	elif found:
+		result = count(len(found), "disagreement")
+	else:
+		result = "No disagreement" if left_out else "Everything agrees"
+	print(f"{project.repo}: {count(len(project.notes), 'note')}, {count(len(project.rules()), 'rule')}, {count(files, 'TypeScript file')}. {'; '.join([result, *left_out])}.")
+	if found:
+		return DISAGREES
+	return COULD_NOT_CHECK if project.unread or not files else AGREES
+
+
+def print_unplaced(unplaced: list[tuple[str, str]]) -> None:
+	"""What the imports name, the most used first, each with the first place."""
+	places: dict[str, list[str]] = {}
+	for name, place in unplaced:
+		places.setdefault(name, []).append(place)
+	print("Not checked, because Specx cannot tell which file or package they mean:")
+	names = sorted(places, key=lambda name: -len(places[name]))
+	for name in names[:LISTED]:
+		first, *others = places[name]
+		print(f"  {name} in {first}{f' and {len(others)} more' if others else ''}")
+	if len(names) > LISTED:
+		print(f"  and {count(len(names) - LISTED, 'other name')}")
+
+
+def main() -> int:
+	parser = ArgumentParser(prog="specx", description=__doc__)
+	commands = parser.add_subparsers(dest="command", required=True)
+	command = commands.add_parser("check", help="compare a project's code with its notes", description="Ends with 0 when the code and the notes agree, 1 when they do not, and 2 when it could not check.")
+	command.add_argument("folder", nargs="?", default=".", type=Path, help="any folder of a git checkout (default: this one)")
+	commands.add_parser("scan", help="read the project in specx.local.json and write the map")
+	command = commands.add_parser("serve", help="show the map on this machine")
+	command.add_argument("port", nargs="?")
+	args = parser.parse_args()
+	if args.command == "check":
+		try:
+			return check(args.folder)
+		except Exception:
+			# Python would end with 1, which says that the code and the notes disagree.
+			traceback.print_exc()
+			return COULD_NOT_CHECK
+	if args.command == "scan":
+		import scan
+		scan.main()
+	else:
+		import serve
+		serve.main([args.port] if args.port else [])
+	return 0
+
+
+if __name__ == "__main__":
+	sys.stdout.reconfigure(errors="backslashreplace")
+	sys.exit(main())

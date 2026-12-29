@@ -6,12 +6,14 @@ import sys
 import tempfile
 import unittest
 
+from project import Project
+
 HERE = Path(__file__).resolve().parent
-CODE = ("scan.py", "serve.py", "view.html", "review.js", "review.css")
+CODE = ("specx", "scan.py", "serve.py", "project.py", "notes.py", "view.html", "review.js", "review.css")
 
 
-class ScanTests(unittest.TestCase):
-    """Runs scan.py the way a person does, in a copy of Specx pointed at a small project."""
+class SpecxCase(unittest.TestCase):
+    """A copy of Specx pointed at a small project, to run the way a person does."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -45,6 +47,8 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads((self.specx / "graph.json").read_text())
 
+
+class ScanTests(SpecxCase):
     def test_the_example_config_draws_its_packages_and_the_import_that_breaks_a_rule(self):
         graph = self.scan()
         self.assertEqual([p["id"] for p in graph["packages"]], ["@my-app/shared", "@my-app/server", "@my-app/web"])
@@ -83,6 +87,15 @@ class ScanTests(unittest.TestCase):
         self.assertIn("does not exist", self.run_specx().stderr)
 
 
+def private_names(config):
+    """What must not appear here: who the project is, and its packages with their roles, wherever they are written."""
+    packages = config.get("packages", []) + Project(Path(config["repo"]).expanduser(), config).packages
+    names = {config["id"], str(Path.home())}
+    names.update(item["name"] for item in packages if item.get("name", "").startswith("@"))
+    names.update(item["role"] for item in packages if item.get("role"))
+    return names
+
+
 def private_project():
     """The configured project, when its settings say it is private and this copy is a git checkout."""
     file = HERE / "specx.local.json"
@@ -95,11 +108,8 @@ class PublicTests(unittest.TestCase):
     """This repository is public. The project it draws may not be."""
 
     def test_nothing_in_git_names_the_private_project(self):
-        config = private_project()
-        names = [config["id"], str(Path.home())]
-        for item in config["packages"]:
-            names += [item["name"]] if item["name"].startswith("@") else []
-            names += [item["role"]] if item.get("role") else []
+        names = private_names(private_project())
+        self.assertGreater(len(names), 2, "No package of the private project was found, so this test would check almost nothing")
         tracked = subprocess.run(["git", "ls-files", "-z"], cwd=HERE, capture_output=True, text=True, check=True).stdout
         for file in filter(None, tracked.split("\0")):
             text = (HERE / file).read_text(errors="replace")
