@@ -1,0 +1,14 @@
+{
+	"id": "my-app",
+	"name": "my-app",
+	"repo": "~/projects/my-app",
+	"generated": ["data/exports", "tmp"],
+	"own_images": ["my-app"],
+	"test_only": ["@my-app/shared/testing"],
+	"packages": [
+		{ "path": "shared/", "name": "@my-app/shared", "role": "The types everyone uses.", "may_import": [], "at": [390, 40] },
+		{ "path": "server/", "name": "@my-app/server", "role": "The API.", "may_import": ["@my-app/shared"], "at": [180, 230] },
+		{ "path": "web/", "name": "@my-app/web", "role": "The screens.", "may_import": ["@my-app/shared"], "at": [600, 230] }
+	],
+	"root": { "role": "The repository's own scripts." }
+}

@@ -1,0 +1,14 @@
+# The project this copy draws. It may be private, so it stays out of git.
+/specx.local.json
+
+# Written by scan.py. They hold the source code of the project that was scanned.
+/graph.json
+/sources.json
+/index.html
+
+__pycache__/
+.DS_Store
+/tmp/
+
+# ana project layer (not versioned)
+.ana/

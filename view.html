@@ -1,0 +1,2131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specx</title>
+<style>
+	:root {
+		--bg: #f3f1eb;
+		--ink: #1b1916;
+		--muted: #6e675f;
+		--line: #e3ddd3;
+		--card: #fffcf7;
+		--accent: #1e4d3a;
+		--accent-soft: #e5f0ea;
+		--outside: #9a3412;
+		--outside-soft: #f8ebe3;
+		--edge: #9aab9f;
+		--shadow: 0 1px 0 rgba(28, 25, 21, 0.04);
+	}
+	* { box-sizing: border-box; }
+	* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+	:hover { scrollbar-color: rgba(80, 72, 62, 0.4) transparent; }
+	::-webkit-scrollbar { width: 10px; height: 10px; }
+	::-webkit-scrollbar-track { background: transparent; }
+	::-webkit-scrollbar-thumb {
+		background: transparent;
+		border-radius: 999px;
+		border: 3px solid transparent;
+		background-clip: padding-box;
+	}
+	:hover::-webkit-scrollbar-thumb {
+		background-color: rgba(80, 72, 62, 0.38);
+		border: 3px solid transparent;
+		background-clip: padding-box;
+	}
+	html, body { margin: 0; height: 100%; }
+	body {
+		background: var(--bg);
+		color: var(--ink);
+		font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+	}
+	button, input { font: inherit; color: inherit; }
+	button { background: none; border: 0; }
+	.app { height: 100vh; display: flex; flex-direction: column; }
+	.menu {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 0 14px;
+		height: 52px;
+		flex: none;
+		background: var(--card);
+		border-bottom: 1px solid var(--line);
+	}
+	.menu h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -0.02em; }
+	.menu h1 .repo { font-weight: 450; color: var(--muted); margin-left: 8px; font-size: 13px; }
+	.menu nav { display: flex; gap: 4px; }
+	.menu nav button, .tool {
+		border-radius: 8px;
+		padding: 6px 10px;
+		cursor: pointer;
+	}
+	.menu nav button.on { background: var(--accent-soft); color: var(--accent); }
+	.menu nav button:hover, .tool:hover { background: var(--bg); }
+	.menu .search { margin-left: auto; width: min(360px, 34vw); position: relative; }
+	.menu input[type="search"], .sidebar input {
+		width: 100%;
+		border: 1px solid var(--line);
+		background: var(--bg);
+		border-radius: 8px;
+		padding: 7px 10px;
+	}
+	.menu input:focus, .sidebar input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+	#hits {
+		position: absolute;
+		right: 0;
+		top: 38px;
+		width: 100%;
+		background: var(--card);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: 0 8px 24px rgba(28, 25, 21, 0.08);
+		z-index: 6;
+		max-height: 360px;
+		overflow: auto;
+	}
+	#hits button {
+		display: block;
+		width: 100%;
+		text-align: left;
+		padding: 8px 10px;
+		cursor: pointer;
+		border-bottom: 1px solid var(--line);
+	}
+	#hits button:hover { background: var(--accent-soft); }
+	#hits .meta { color: var(--muted); font-size: 12px; }
+	.body { flex: 1; display: flex; min-height: 0; }
+	.sidebar {
+		width: 260px;
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		background: #f6f4ef;
+		border-right: 1px solid var(--line);
+	}
+	.sidebar.right { border-right: 0; border-left: 1px solid var(--line); }
+	.sidebar[hidden] { display: none !important; }
+	.explorer-head {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: 38px;
+		padding: 0 10px 0 14px;
+		font-size: 11px;
+		font-weight: 650;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.icon-btn {
+		width: 26px;
+		height: 26px;
+		border-radius: 5px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--muted);
+		cursor: pointer;
+		padding: 0;
+	}
+	.icon-btn:hover { background: #ebe6dc; color: var(--ink); }
+	.icon-btn svg { width: 16px; height: 16px; display: block; }
+	.filter-row {
+		flex: none;
+		position: relative;
+		margin: 2px 12px 10px;
+	}
+	.filter-row input {
+		width: 100%;
+		height: 28px;
+		margin: 0;
+		border-radius: 5px;
+		padding: 0 76px 0 10px;
+		font-size: 13px;
+		background: var(--card);
+	}
+	.filter-row input.bad { border-color: var(--outside); }
+	.filter-toggles {
+		position: absolute;
+		right: 3px;
+		top: 3px;
+		display: flex;
+		gap: 2px;
+	}
+	.ftog {
+		width: 22px;
+		height: 22px;
+		border-radius: 4px;
+		font-size: 11px;
+		font-weight: 650;
+		letter-spacing: -0.03em;
+		color: var(--muted);
+		cursor: pointer;
+		padding: 0;
+		line-height: 22px;
+	}
+	.ftog.on { background: var(--accent-soft); color: var(--accent); }
+	.ftog:hover { background: #ebe6dc; }
+	.tree { flex: 1; overflow: auto; padding: 4px 0 16px 4px; }
+	.tl-row {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		height: 26px;
+		padding: 0 10px 0 0;
+		cursor: pointer;
+		color: var(--ink);
+		font-size: 13px;
+		line-height: 26px;
+		text-align: left;
+		border-radius: 0;
+	}
+	.tl-row:hover { background: #ebe6dc; }
+	.tl-row.on { background: #d7e6de; }
+	.tl-row.ignored .label, .tl-row.ignored .ficon { opacity: 0.45; }
+	.tl-row.hot .label { color: var(--outside); }
+	.guide {
+		width: 16px;
+		align-self: stretch;
+		position: relative;
+		flex: none;
+	}
+	.guide::before {
+		content: "";
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 8px;
+		border-left: 1px solid #d0c9be;
+	}
+	.twist {
+		width: 18px;
+		height: 26px;
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: #6e675f;
+		padding: 0;
+	}
+	.twist-icon { width: 14px; height: 14px; display: block; }
+	.twist.open .twist-icon { transform: rotate(90deg); }
+	.ficon { width: 16px; height: 16px; flex: none; margin-right: 6px; display: flex; }
+	.ficon svg { width: 16px; height: 16px; display: block; }
+	.tl-row .label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.tl-row .label mark {
+		background: #f3e2a6;
+		color: inherit;
+		padding: 0;
+	}
+	.tree-empty { margin: 8px 12px; color: var(--muted); font-size: 12px; }
+	.detail h2, .db h2, .rules-page h2 {
+		font-size: 11px;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+		margin: 0 0 8px;
+	}
+	.outside { display: flex; flex-direction: column; gap: 6px; }
+	.row {
+		background: var(--outside-soft);
+		border: 1px solid #f0d2c4;
+		border-radius: 8px;
+		padding: 7px 8px;
+		cursor: pointer;
+		text-align: left;
+		width: 100%;
+	}
+	.row b { font-weight: 620; display: block; font-size: 12px; word-break: break-all; }
+	.why { display: block; color: var(--outside); font-size: 12px; margin-top: 2px; }
+	.rules { display: flex; flex-direction: column; gap: 6px; }
+	.rule {
+		background: var(--bg);
+		border-radius: 8px;
+		padding: 7px 8px;
+		font-size: 12px;
+	}
+	.stage-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+	#viewport {
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		position: relative;
+		cursor: grab;
+		touch-action: none;
+		background:
+			radial-gradient(circle, #e4dfd6 1px, transparent 1px) 0 0 / 22px 22px;
+	}
+	#viewport.panning { cursor: grabbing; }
+	#world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+	#wires { position: absolute; overflow: visible; pointer-events: none; }
+	#wires path.edge { fill: none; stroke: var(--edge); pointer-events: stroke; cursor: pointer; }
+	#wires path.edge.hot { stroke: var(--outside); }
+	#wires path.edge.on { stroke: var(--accent); }
+	#wires text.elabel { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+	.card {
+		position: absolute;
+		width: 200px;
+		min-height: 72px;
+		background: var(--card);
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		padding: 8px 10px;
+		box-shadow: var(--shadow);
+		cursor: grab;
+		z-index: 1;
+		text-align: left;
+		user-select: none;
+	}
+	.card:active { cursor: grabbing; }
+	.card strong { display: block; font-size: 13px; }
+	.card span { color: var(--muted); font-size: 12px; }
+	.card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+	.card.hot { border-color: var(--outside); }
+	.hint {
+		position: absolute;
+		left: 12px;
+		bottom: 10px;
+		font-size: 12px;
+		color: var(--muted);
+		background: rgba(255, 252, 247, 0.9);
+		border-radius: 8px;
+		padding: 4px 8px;
+		pointer-events: none;
+	}
+	#editor {
+		flex: none;
+		height: 42%;
+		min-height: 140px;
+		display: flex;
+		flex-direction: column;
+		border-top: 1px solid var(--line);
+		background: #fffffe;
+	}
+	#editor[hidden] { display: none !important; }
+	.editor-bar {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		height: 28px;
+		padding: 0 8px 0 12px;
+		background: #f6f4ef;
+		border-bottom: 1px solid var(--line);
+		font-size: 12px;
+	}
+	.editor-bar .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.editor-bar .spacer { margin-left: auto; }
+	.editor-bar button {
+		height: 22px;
+		padding: 0 8px;
+		border-radius: 4px;
+		cursor: pointer;
+		color: var(--muted);
+	}
+	.editor-bar button:hover { background: #ebe6dc; color: var(--ink); }
+	.editor-x { width: 22px; padding: 0; font-size: 16px; line-height: 20px; }
+	.editor-body {
+		flex: 1;
+		overflow: auto;
+		font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+		user-select: text;
+		background: linear-gradient(#f6f4ef, #f6f4ef) 0 0 / 64px 100% no-repeat, #fffffe;
+	}
+	.eline { display: flex; min-height: 18px; }
+	.eline.mark { background: #e5f0ea; }
+	.gutter {
+		width: 64px;
+		flex: none;
+		display: flex;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 2px;
+		padding-right: 8px;
+		color: #8a8378;
+		user-select: none;
+		background: #f6f4ef;
+		position: sticky;
+		left: 0;
+		z-index: 1;
+	}
+	.ln { width: 28px; text-align: right; cursor: pointer; }
+	.fold, .fold-gap {
+		width: 14px;
+		height: 18px;
+		flex: none;
+		padding: 0;
+		color: #6e675f;
+	}
+	.fold { cursor: pointer; display: flex; align-items: center; justify-content: center; }
+	.fold svg { width: 12px; height: 12px; display: block; }
+	.fold.open svg { transform: rotate(90deg); }
+	.code { white-space: pre; padding-left: 12px; flex: 1; }
+	.tok-k { color: #0000ff; }
+	.tok-s { color: #a31515; }
+	.tok-c { color: #008000; }
+	.tok-n { color: #098658; }
+	.detail {
+		width: 340px;
+		flex: none;
+		overflow: auto;
+		background: var(--card);
+		border-left: 1px solid var(--line);
+		padding: 16px 16px 40px;
+	}
+	.page { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+	.page[hidden] { display: none !important; }
+	.detail h3, .db h3 { margin: 0 0 4px; font-size: 16px; }
+	.role { color: var(--muted); margin: 0 0 12px; }
+	.muted { color: var(--muted); }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+	.chip {
+		border: 1px solid var(--line);
+		background: var(--bg);
+		border-radius: 999px;
+		padding: 3px 8px;
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.chip.on { background: var(--accent); color: white; border-color: var(--accent); }
+	.chip.priv { color: var(--muted); }
+	ul.plain { list-style: none; padding: 0; margin: 0; }
+	ul.plain li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+	ul.plain button { cursor: pointer; text-align: left; padding: 0; }
+	ul.plain button:hover { color: var(--accent); }
+	.back { color: var(--accent); cursor: pointer; padding: 0; margin-bottom: 8px; }
+	.columns { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+	.legend { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+	code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+	#db-viewport {
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		position: relative;
+		cursor: grab;
+		touch-action: none;
+		background: radial-gradient(circle, #e4dfd6 1px, transparent 1px) 0 0 / 22px 22px;
+	}
+	#db-viewport.panning { cursor: grabbing; }
+	#db-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+	#db-wires { position: absolute; overflow: visible; pointer-events: none; }
+	#db-wires path { fill: none; stroke: var(--edge); }
+	#db-wires path.on { stroke: var(--accent); stroke-width: 2; }
+	.db-card {
+		position: absolute;
+		width: 248px;
+		background: var(--card);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 0;
+		text-align: left;
+		cursor: grab;
+		box-shadow: var(--shadow);
+		z-index: 1;
+		overflow: hidden;
+	}
+	.db-card:active { cursor: grabbing; }
+	.db-card strong {
+		display: block;
+		height: 26px;
+		line-height: 26px;
+		padding: 0 8px;
+		font-size: 12px;
+		border-bottom: 1px solid var(--line);
+		background: #faf8f4;
+	}
+	.db-col {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		height: 18px;
+		padding: 0 8px;
+		font: 11px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+	}
+	.db-col .lhs { display: flex; align-items: center; gap: 4px; min-width: 0; }
+	.db-col .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.pk-mark {
+		width: 16px;
+		flex: none;
+		font-size: 8px;
+		font-weight: 700;
+		letter-spacing: 0.02em;
+		color: var(--accent);
+	}
+	.db-col .ty { color: var(--muted); flex: none; }
+	.db-idx { border-top: 1px solid var(--line); background: #f7f5f0; }
+	.db-idx-h, .db-idx-row {
+		height: 16px;
+		line-height: 16px;
+		padding: 0 8px;
+	}
+	.db-idx-h {
+		font-size: 9px;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.db-idx-row {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		font: 10px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+	}
+	.db-idx-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.db-idx-row .ty { color: var(--muted); flex: none; }
+	.db-col.fk { box-shadow: inset 2px 0 0 var(--edge); }
+	.db-col.live { background: var(--accent-soft); }
+	.db-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+	.table-detail:empty { display: none; }
+	.table-detail {
+		flex: none;
+		max-height: 46%;
+		overflow: auto;
+		border-top: 1px solid var(--line);
+		padding: 12px 12px 20px;
+		background: var(--card);
+	}
+	.table-detail h3 { margin: 0 0 4px; font-size: 14px; }
+	.rules-page {
+		display: grid;
+		grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr);
+		gap: 28px;
+		padding: 20px 24px 40px;
+		overflow: auto;
+		align-content: start;
+	}
+	.info-page { display: block; overflow: auto; padding: 28px 32px 64px; }
+	.info-page h2 { font-size: 28px; font-weight: 650; margin: 0; letter-spacing: -0.03em; text-transform: none; color: var(--ink); }
+	.info-ver {
+		display: inline-block;
+		margin-left: 12px;
+		padding: 2px 8px;
+		border: 1px solid var(--line);
+		background: var(--card);
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 550;
+		letter-spacing: 0;
+		vertical-align: 5px;
+	}
+	.info-desc { margin: 10px 0 0; line-height: 1.45; }
+	.info-langs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+	.info-langs span {
+		padding: 3px 10px;
+		border: 1px solid var(--line);
+		background: var(--card);
+		color: var(--muted);
+		font-size: 12px;
+	}
+	.info-langs b { color: var(--ink); font-weight: 620; }
+	.deps { margin-top: 32px; }
+	.deps h3 { font-size: 15px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+	.dep-tabs, .dep-sub { display: flex; align-items: center; gap: 4px; }
+	.dep-tabs { margin-top: 12px; border-bottom: 1px solid var(--line); }
+	.dep-tabs button, .dep-sub button {
+		cursor: pointer;
+		color: var(--muted);
+		padding: 8px 12px;
+	}
+	.dep-tabs button { margin-bottom: -1px; border-bottom: 2px solid transparent; }
+	.dep-tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 650; }
+	.dep-tabs button:hover, .dep-sub button:hover { color: var(--ink); }
+	.dep-tabs button:focus-visible, .dep-sub button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.dep-sub { margin: 14px 0 6px; }
+	.dep-sub button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 620; }
+	.info-find {
+		width: min(280px, 40%);
+		height: 32px;
+		margin-left: auto;
+		padding: 0 10px;
+		border: 1px solid var(--line);
+		background: var(--card);
+	}
+	.info-find:focus { outline: 2px solid var(--accent); border-color: transparent; }
+	.info-find::placeholder { color: var(--muted); }
+	.dep-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; margin-top: 12px; }
+	.dep-table th {
+		text-align: left;
+		font-size: 12px;
+		font-weight: 650;
+		color: var(--ink);
+		background: #e4dfd4;
+		padding: 8px 28px 8px 14px;
+		border-bottom: 1px solid #cfc6b8;
+		white-space: nowrap;
+	}
+	.dep-table th:last-child { width: 100%; }
+	.dep-table td {
+		padding: 12px 28px 12px 14px;
+		border-bottom: 1px solid var(--line);
+		vertical-align: baseline;
+	}
+	.dep-table tbody tr:hover td { background: #faf8f3; }
+	.dep-table .name { font-weight: 650; white-space: nowrap; }
+	.dep-table .ver { font-variant-numeric: tabular-nums; color: #3d3832; white-space: nowrap; }
+	.dep-note { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 450; }
+	.where { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+	.pkg-src {
+		color: var(--accent);
+		font-size: 13px;
+		cursor: pointer;
+		text-decoration: underline;
+		text-decoration-color: transparent;
+		text-underline-offset: 2px;
+		padding: 0;
+		text-align: left;
+	}
+	.pkg-src:hover { text-decoration-color: var(--accent); }
+	.pkg-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.dep-panel[hidden] { display: none !important; }
+	.sidebar.right .tree { flex: 1; }
+</style>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<div class="app">
+	<header class="menu">
+		<h1>Specx <span class="repo" id="project-name"></span></h1>
+		<nav>
+			<button type="button" data-page="map" class="on">Map</button>
+			<button type="button" data-page="db">Database</button>
+			<button type="button" data-page="rules">Rules</button>
+			<button type="button" data-page="info">Info</button>
+			<button type="button" data-page="review">Review</button>
+		</nav>
+		<div class="search">
+			<input id="q" type="search" placeholder="Search a file, symbol, or table" autocomplete="off">
+			<div id="hits" hidden></div>
+		</div>
+	</header>
+	<div class="body">
+		<aside class="sidebar" id="sidebar-files">
+			<div class="explorer-head">
+				<span>Explorer</span>
+				<button type="button" class="icon-btn" id="collapse-all" title="Collapse all" aria-label="Collapse all">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 8h6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+				</button>
+			</div>
+			<div class="filter-row">
+				<input id="tree-filter" type="search" placeholder="Filter" autocomplete="off">
+				<div class="filter-toggles">
+					<button type="button" class="ftog" data-opt="case" title="Match Case" aria-pressed="false">Aa</button>
+					<button type="button" class="ftog" data-opt="word" title="Match Whole Word" aria-pressed="false">ab</button>
+					<button type="button" class="ftog" data-opt="regex" title="Use Regular Expression" aria-pressed="false">.*</button>
+				</div>
+			</div>
+			<div class="tree" id="tree"></div>
+		</aside>
+		<div class="stage-wrap">
+			<div class="page" id="page-map">
+				<div id="viewport">
+					<div id="world">
+						<svg id="wires"></svg>
+					</div>
+					<div class="canvas-tools" role="group" aria-label="Map controls">
+						<button type="button" class="tool" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+						<button type="button" class="tool" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+						<button type="button" class="tool" id="fit">Fit</button>
+						<button type="button" class="tool" id="reset">Reset layout</button>
+					</div>
+					<div class="hint">Scroll to zoom. Drag the background to pan. Drag a card to move it.</div>
+				</div>
+				<div id="editor" hidden>
+					<div class="editor-bar">
+						<span class="path" id="editor-path"></span>
+						<span class="spacer"></span>
+						<button type="button" id="fold-all">Fold all</button>
+						<button type="button" id="fold-1">Fold 1</button>
+						<button type="button" id="fold-2">Fold 2</button>
+						<button type="button" id="fold-3">Fold 3</button>
+						<button type="button" id="unfold-all">Unfold</button>
+						<button type="button" class="editor-x" id="editor-close" title="Close" aria-label="Close">×</button>
+					</div>
+					<div class="editor-body" id="editor-body"></div>
+				</div>
+			</div>
+			<div class="page" id="page-db" hidden>
+				<div id="db-viewport">
+					<div id="db-world">
+						<svg id="db-wires"></svg>
+					</div>
+					<div class="hint">A line joins a column to the column it references. Drag a card to move it. Drag the background to pan.</div>
+				</div>
+			</div>
+			<div class="page info-page" id="page-info" hidden>
+				<h2><span id="info-name"></span><span class="info-ver" id="info-ver"></span></h2>
+				<p class="info-desc" id="info-desc"></p>
+				<p class="info-langs" id="info-langs" hidden></p>
+				<section class="deps">
+					<h3>Dependencies</h3>
+					<div class="dep-tabs" role="tablist" aria-label="Dependency kinds">
+						<button type="button" role="tab" id="tab-runtime" aria-selected="true" aria-controls="panel-runtime">Overall</button>
+						<button type="button" role="tab" id="tab-npm" aria-selected="false" aria-controls="panel-npm" hidden>npm</button>
+						<button type="button" role="tab" id="tab-composer" aria-selected="false" aria-controls="panel-composer" hidden>Composer</button>
+					</div>
+					<div class="dep-panel" role="tabpanel" id="panel-runtime" aria-labelledby="tab-runtime"></div>
+					<div class="dep-panel" role="tabpanel" id="panel-npm" aria-labelledby="tab-npm" hidden>
+						<div class="dep-sub" role="tablist" aria-label="npm packages">
+							<button type="button" role="tab" id="tab-npm-prod" aria-selected="true">Production</button>
+							<button type="button" role="tab" id="tab-npm-dev" aria-selected="false">Development</button>
+							<input id="info-find" class="info-find" type="search" placeholder="Find a package" autocomplete="off" aria-label="Find a package">
+						</div>
+						<div id="info-npm"></div>
+					</div>
+					<div class="dep-panel" role="tabpanel" id="panel-composer" aria-labelledby="tab-composer" hidden>
+						<div id="info-composer"></div>
+					</div>
+				</section>
+			</div>
+			<div class="page review-page" id="page-review" hidden>
+				<div class="review-head">
+					<h2>Code review</h2>
+					<form id="review-form">
+						<label>Compare <select id="review-mode">
+							<option value="local">Local changes</option>
+							<option value="refs">Two Git refs</option>
+							<option value="pr">GitHub pull request</option>
+						</select></label>
+						<div id="review-refs" hidden>
+							<label>Base <input id="review-base" list="review-ref-options" value="HEAD" autocomplete="off"></label>
+							<label>Head <input id="review-head" list="review-ref-options" value="WORKING" autocomplete="off"></label>
+							<label class="review-check"><input id="review-merge-base" type="checkbox"> Use merge base</label>
+						</div>
+						<datalist id="review-ref-options"></datalist>
+						<label id="review-pr-field" hidden>Pull request URL <input id="review-pr" type="url" list="review-pr-options" placeholder="https://github.com/owner/repo/pull/123"></label>
+						<datalist id="review-pr-options"></datalist>
+						<button class="review-load" type="submit">Load changes</button>
+						<button class="review-clear" id="review-clear" type="button" hidden>Clear</button>
+					</form>
+					<p id="review-status" role="status">Compare the working tree with the main branch.</p>
+					<p id="review-watch-status" hidden></p>
+					<p id="review-impact" hidden></p>
+				</div>
+				<div class="review-work">
+					<aside class="review-files" aria-label="Changed files">
+						<h3 id="review-file-count">Changed files</h3>
+						<div id="review-tree"></div>
+					</aside>
+					<section class="review-diff" aria-label="File diff">
+						<div class="review-diff-header">
+							<h3 id="review-file-title">Side-by-side diff</h3>
+							<div class="review-line-tools review-stale" id="review-stale" hidden>
+								<span id="review-stale-message" role="status"></span>
+								<button id="review-refresh-diff" type="button">Refresh diff</button>
+							</div>
+							<div class="review-line-tools" id="review-line-tools" hidden>
+								<span id="review-line-selection" role="status">Select code or click a line number; Shift-click to extend.</span>
+								<button id="review-copy-lines" type="button" disabled>Copy line reference</button>
+							</div>
+						</div>
+						<div id="review-diff">Select a changed file to inspect its hunks.</div>
+					</section>
+				</div>
+			</div>
+			<div class="page rules-page" id="page-rules" hidden>
+				<section>
+					<h2>Outside the rules</h2>
+					<div class="outside" id="outside"></div>
+				</section>
+				<section>
+					<h2>What each package may import</h2>
+					<div class="rules" id="rules"></div>
+				</section>
+			</div>
+		</div>
+		<aside class="detail" id="detail"></aside>
+		<aside class="sidebar right" id="sidebar-tables" hidden>
+			<div class="explorer-head"><span>Tables</span></div>
+			<div class="tree" id="table-list"></div>
+			<div class="table-detail" id="table-view"></div>
+		</aside>
+	</div>
+</div>
+<script>
+const DATA = __GRAPH_JSON__;
+const STORE_KEY = `codebase-map:${DATA.id}`;
+document.getElementById("project-name").textContent = DATA.name;
+
+// A package with no place in the config goes on a grid below the ones that have one.
+const placed = DATA.packages.filter((p) => p.at);
+const gridTop = placed.length ? Math.max(...placed.map((p) => p.at[1])) + 190 : 40;
+const BASE = Object.fromEntries([
+	...placed.map((p) => [p.id, { x: p.at[0], y: p.at[1] }]),
+	...DATA.packages.filter((p) => !p.at).map((p, i) => [p.id, { x: 40 + (i % 4) * 250, y: gridTop + Math.floor(i / 4) * 190 }]),
+]);
+
+const PKG_DIR = Object.fromEntries(DATA.packages.map((p) => [p.id, p.path]));
+
+const viewport = document.getElementById("viewport");
+const world = document.getElementById("world");
+const wires = document.getElementById("wires");
+const detail = document.getElementById("detail");
+const pkgById = Object.fromEntries(DATA.packages.map((p) => [p.id, p]));
+const fileByPath = Object.fromEntries(DATA.files.map((f) => [f.path, f]));
+const outsidePaths = new Set(DATA.outside.map((row) => row.file));
+
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { saved = {}; }
+const positions = { ...BASE, ...(saved.positions || {}) };
+const cam = saved.cam || { x: 0, y: 0, scale: 1 };
+let page = "map";
+let selected = null;
+
+function esc(s) {
+	return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function save() {
+	localStorage.setItem(STORE_KEY, JSON.stringify({ positions, cam, dbPositions, dbCam }));
+}
+
+function applyCamera() {
+	world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})`;
+}
+
+function zoomAt(clientX, clientY, nextScale) {
+	const rect = viewport.getBoundingClientRect();
+	const mx = clientX - rect.left;
+	const my = clientY - rect.top;
+	const scale = Math.min(2.6, Math.max(0.25, nextScale));
+	const wx = (mx - cam.x) / cam.scale;
+	const wy = (my - cam.y) / cam.scale;
+	cam.scale = scale;
+	cam.x = mx - wx * scale;
+	cam.y = my - wy * scale;
+	applyCamera();
+}
+
+function fit() {
+	const ids = Object.keys(positions);
+	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	for (const id of ids) {
+		const pos = positions[id];
+		minX = Math.min(minX, pos.x);
+		minY = Math.min(minY, pos.y);
+		maxX = Math.max(maxX, pos.x + 200);
+		maxY = Math.max(maxY, pos.y + 78);
+	}
+	const pad = 56;
+	const vw = viewport.clientWidth || 800;
+	const vh = viewport.clientHeight || 600;
+	cam.scale = Math.min(1.15, (vw - pad * 2) / (maxX - minX), (vh - pad * 2) / (maxY - minY));
+	cam.scale = Math.max(0.25, cam.scale);
+	cam.x = (vw - (maxX - minX) * cam.scale) / 2 - minX * cam.scale;
+	cam.y = (vh - (maxY - minY) * cam.scale) / 2 - minY * cam.scale;
+	applyCamera();
+}
+
+function cardCenter(id) {
+	const pos = positions[id] || { x: 40, y: 40 };
+	return { x: pos.x + 100, y: pos.y + 36 };
+}
+
+function drawWires() {
+	let minX = 0, minY = 0, maxX = 1400, maxY = 900;
+	for (const pos of Object.values(positions)) {
+		minX = Math.min(minX, pos.x - 240);
+		minY = Math.min(minY, pos.y - 240);
+		maxX = Math.max(maxX, pos.x + 480);
+		maxY = Math.max(maxY, pos.y + 360);
+	}
+	const width = maxX - minX;
+	const height = maxY - minY;
+	wires.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
+	wires.setAttribute("width", String(width));
+	wires.setAttribute("height", String(height));
+	wires.style.left = minX + "px";
+	wires.style.top = minY + "px";
+	const ns = "http://www.w3.org/2000/svg";
+	wires.replaceChildren();
+	for (const edge of DATA.edges) {
+		if (!positions[edge.from] || !positions[edge.to]) continue;
+		const a = cardCenter(edge.from);
+		const b = cardCenter(edge.to);
+		const midY = (a.y + b.y) / 2;
+		const path = document.createElementNS(ns, "path");
+		path.setAttribute("d", `M ${a.x} ${a.y} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`);
+		path.setAttribute("class", "edge" + (edge.outside ? " hot" : ""));
+		path.setAttribute("stroke-width", String(Math.min(7, 1.2 + Math.log2(edge.imports + 1))));
+		const on = selected && selected.type === "edge" && selected.from === edge.from && selected.to === edge.to;
+		if (on) path.classList.add("on");
+		path.addEventListener("pointerdown", (event) => event.stopPropagation());
+		path.addEventListener("click", (event) => {
+			event.stopPropagation();
+			select({ type: "edge", from: edge.from, to: edge.to });
+		});
+		wires.appendChild(path);
+		const label = document.createElementNS(ns, "text");
+		label.setAttribute("class", "elabel");
+		label.setAttribute("x", String((a.x + b.x) / 2));
+		label.setAttribute("y", String(midY - 6));
+		label.textContent = String(edge.imports);
+		wires.appendChild(label);
+	}
+}
+
+function renderMap() {
+	for (const pkg of DATA.packages) {
+		const pos = positions[pkg.id] || { x: 40, y: 40 };
+		positions[pkg.id] = pos;
+		const hot = DATA.outside.some((row) => row.from === pkg.id || row.to === pkg.id);
+		const card = document.createElement("button");
+		card.type = "button";
+		card.className = "card" + (hot ? " hot" : "");
+		card.style.left = pos.x + "px";
+		card.style.top = pos.y + "px";
+		card.dataset.pkg = pkg.id;
+		card.innerHTML = `<strong>${esc(pkg.id)}</strong><span>${pkg.files} files${pkg.tests ? ` · ${pkg.tests} tests` : ""}</span>`;
+		let drag = null;
+		card.addEventListener("pointerdown", (event) => {
+			event.stopPropagation();
+			drag = { x: event.clientX, y: event.clientY, ox: positions[pkg.id].x, oy: positions[pkg.id].y, moved: false };
+			card.setPointerCapture(event.pointerId);
+		});
+		card.addEventListener("pointermove", (event) => {
+			if (!drag) return;
+			const dx = event.clientX - drag.x;
+			const dy = event.clientY - drag.y;
+			if (Math.hypot(dx, dy) > 4) drag.moved = true;
+			positions[pkg.id] = { x: drag.ox + dx / cam.scale, y: drag.oy + dy / cam.scale };
+			card.style.left = positions[pkg.id].x + "px";
+			card.style.top = positions[pkg.id].y + "px";
+			drawWires();
+		});
+		card.addEventListener("pointerup", () => {
+			if (drag && drag.moved) {
+				card.dataset.dragged = "1";
+				save();
+			}
+			drag = null;
+		});
+		card.addEventListener("click", () => {
+			if (card.dataset.dragged === "1") {
+				card.dataset.dragged = "";
+				return;
+			}
+			select({ type: "pkg", id: pkg.id });
+		});
+		world.appendChild(card);
+	}
+	drawWires();
+}
+
+function setupCamera() {
+	applyCamera();
+	viewport.addEventListener("wheel", (event) => {
+		if (event.target.closest(".canvas-tools")) return;
+		event.preventDefault();
+		const factor = event.ctrlKey ? Math.exp(-event.deltaY * 0.01) : (event.deltaY < 0 ? 1.08 : 1 / 1.08);
+		zoomAt(event.clientX, event.clientY, cam.scale * factor);
+		save();
+	}, { passive: false });
+	let pan = null;
+	viewport.addEventListener("pointerdown", (event) => {
+		if (event.target.closest(".card, path, .canvas-tools")) return;
+		pan = { x: event.clientX, y: event.clientY, ox: cam.x, oy: cam.y };
+		viewport.classList.add("panning");
+		viewport.setPointerCapture(event.pointerId);
+	});
+	viewport.addEventListener("pointermove", (event) => {
+		if (!pan) return;
+		cam.x = pan.ox + (event.clientX - pan.x);
+		cam.y = pan.oy + (event.clientY - pan.y);
+		applyCamera();
+	});
+	viewport.addEventListener("pointerup", () => {
+		if (pan) save();
+		pan = null;
+		viewport.classList.remove("panning");
+	});
+	document.getElementById("zoom-in").addEventListener("click", () => {
+		const rect = viewport.getBoundingClientRect();
+		zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, cam.scale * 1.15);
+		save();
+	});
+	document.getElementById("zoom-out").addEventListener("click", () => {
+		const rect = viewport.getBoundingClientRect();
+		zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, cam.scale / 1.15);
+		save();
+	});
+	document.getElementById("fit").addEventListener("click", () => { fit(); save(); });
+	document.getElementById("reset").addEventListener("click", () => {
+		for (const id of Object.keys(BASE)) positions[id] = { ...BASE[id] };
+		for (const card of world.querySelectorAll(".card")) {
+			const pos = positions[card.dataset.pkg];
+			card.style.left = pos.x + "px";
+			card.style.top = pos.y + "px";
+		}
+		drawWires();
+		fit();
+		save();
+	});
+}
+
+function showPage(name) {
+	page = name;
+	document.getElementById("page-map").hidden = name !== "map";
+	document.getElementById("page-db").hidden = name !== "db";
+	document.getElementById("page-rules").hidden = name !== "rules";
+	document.getElementById("page-info").hidden = name !== "info";
+	document.getElementById("page-review").hidden = name !== "review";
+	detail.hidden = name !== "map";
+	document.getElementById("sidebar-files").hidden = name === "db" || name === "review";
+	document.getElementById("sidebar-tables").hidden = name !== "db";
+	document.querySelectorAll(".menu nav button").forEach((btn) => {
+		btn.classList.toggle("on", btn.dataset.page === name);
+	});
+	if (name === "map") {
+		if (selected && selected.type === "file") {
+			showEditor(selected.path);
+			const pkg = fileByPath[selected.path] && fileByPath[selected.path].package;
+			if (pkg) requestAnimationFrame(() => revealPackage(pkg));
+		} else {
+			document.getElementById("editor").hidden = true;
+		}
+		requestAnimationFrame(fitIfUnseen);
+	}
+	if (name === "db" && !dbFitted) requestAnimationFrame(fitDb);
+}
+
+let fitted = Boolean(saved.cam);
+function fitIfUnseen() {
+	if (fitted || viewport.clientHeight < 40) return;
+	fitted = true;
+	fit();
+	save();
+}
+
+function renderOutside() {
+	const host = document.getElementById("outside");
+	if (!DATA.outside.length) {
+		host.innerHTML = `<p class="muted">Every workspace import sits inside the current rules.</p>`;
+		return;
+	}
+	host.innerHTML = DATA.outside.map((row) => `
+		<button type="button" class="row" data-file="${esc(row.file)}">
+			<b>${esc(row.file)}</b>
+			<span class="why">${esc(row.why)}</span>
+		</button>
+	`).join("");
+	host.querySelectorAll(".row").forEach((btn) => {
+		btn.addEventListener("click", () => select({ type: "file", path: btn.dataset.file }));
+	});
+}
+
+function manifestFile(from) {
+	return from === "root" ? "package.json" : `${from}/package.json`;
+}
+
+function manifestLink(file, label) {
+	const title = `Open ${file}`;
+	return `<button type="button" class="pkg-src" data-file="${esc(file)}" title="${esc(title)}">${esc(label || file)}</button>`;
+}
+
+function wireFileButtons(root) {
+	root.querySelectorAll("[data-file]").forEach((btn) => {
+		btn.addEventListener("click", () => select({ type: "file", path: btn.dataset.file }));
+	});
+}
+
+function depTable(rows) {
+	const body = rows.map((row) => `
+		<tr>
+			<td class="name">${esc(row.name)}${row.note ? `<span class="dep-note">${esc(row.note)}</span>` : ""}</td>
+			<td class="ver">${esc(row.version)}</td>
+			<td><div class="where">${row.where}</div></td>
+		</tr>
+	`).join("");
+	return `<table class="dep-table">
+		<colgroup><col class="name"><col class="ver"><col></colgroup>
+		<thead><tr><th>Name</th><th>Version</th><th>Declared in</th></tr></thead>
+		<tbody>${body}</tbody>
+	</table>`;
+}
+
+let infoPackages = [];
+let infoComposer = [];
+let npmDev = false;
+let depTab = "runtime";
+
+function renderNpm() {
+	const needle = document.getElementById("info-find").value.trim().toLowerCase();
+	const items = infoPackages.filter((item) => Boolean(item.dev) === npmDev && (!needle || item.name.toLowerCase().includes(needle)));
+	const host = document.getElementById("info-npm");
+	host.innerHTML = items.length
+		? depTable(items.map((item) => ({
+			name: item.name,
+			version: item.versions.join(", "),
+			note: "",
+			where: item.from.map((from) => manifestLink(manifestFile(from), from)).join(""),
+		})))
+		: `<p class="muted">${needle ? "No package matches that name." : "None in this group."}</p>`;
+	wireFileButtons(host);
+	document.getElementById("tab-npm-prod").setAttribute("aria-selected", npmDev ? "false" : "true");
+	document.getElementById("tab-npm-dev").setAttribute("aria-selected", npmDev ? "true" : "false");
+}
+
+function renderComposer() {
+	const host = document.getElementById("info-composer");
+	const prod = infoComposer.filter((item) => !item.dev);
+	const dev = infoComposer.filter((item) => item.dev);
+	const blocks = [
+		prod.length ? `<h4>Production</h4>${depTable(prod.map(composerRow))}` : "",
+		dev.length ? `<h4>Development</h4>${depTable(dev.map(composerRow))}` : "",
+	].join("");
+	host.innerHTML = blocks;
+	wireFileButtons(host);
+}
+
+function composerRow(item) {
+	return {
+		name: item.name,
+		version: item.versions.join(", "),
+		note: "",
+		where: item.from.map((from) => manifestLink(from === "root" ? "composer.json" : `${from}/composer.json`, from)).join(""),
+	};
+}
+
+function showDepTab(name) {
+	depTab = name;
+	for (const id of ["runtime", "npm", "composer"]) {
+		const tab = document.getElementById(`tab-${id}`);
+		const panel = document.getElementById(`panel-${id}`);
+		const on = id === name;
+		tab.setAttribute("aria-selected", on ? "true" : "false");
+		panel.hidden = !on;
+	}
+}
+
+function renderProject() {
+	const project = DATA.project || { name: "", description: "", version: "", npm: [], composer: [], runtime: [], languages: [] };
+	document.getElementById("info-name").textContent = project.name || "Untitled";
+	const ver = document.getElementById("info-ver");
+	ver.textContent = project.version || "version not in package.json";
+	document.getElementById("info-desc").textContent = project.description || "No description in the root manifest.";
+	const languages = project.languages || [];
+	const langs = document.getElementById("info-langs");
+	langs.hidden = !languages.length;
+	langs.innerHTML = languages.map((item) => `<span><b>${esc(item.name)}</b> ${esc(item.detail)}</span>`).join("");
+	const runtime = project.runtime || [];
+	const runtimeHost = document.getElementById("panel-runtime");
+	runtimeHost.innerHTML = runtime.length
+		? depTable(runtime.map((row) => ({
+			name: row.name,
+			version: row.version,
+			note: row.note || "",
+			where: (row.files || [row.file]).map((file) => manifestLink(file)).join(""),
+		})))
+		: `<p class="muted">No runtime dependencies were found.</p>`;
+	wireFileButtons(runtimeHost);
+	infoPackages = project.npm || [];
+	infoComposer = project.composer || [];
+	const npmTab = document.getElementById("tab-npm");
+	npmTab.hidden = !infoPackages.length;
+	npmTab.textContent = `npm ${infoPackages.length}`;
+	const prodN = infoPackages.filter((item) => !item.dev).length;
+	const devN = infoPackages.filter((item) => item.dev).length;
+	document.getElementById("tab-npm-prod").textContent = `Production ${prodN}`;
+	document.getElementById("tab-npm-dev").textContent = `Development ${devN}`;
+	const composerTab = document.getElementById("tab-composer");
+	composerTab.hidden = !infoComposer.length;
+	composerTab.textContent = `Composer ${infoComposer.length}`;
+	if (infoComposer.length) renderComposer();
+	document.getElementById("info-find").addEventListener("input", renderNpm);
+	document.getElementById("tab-runtime").addEventListener("click", () => showDepTab("runtime"));
+	document.getElementById("tab-npm").addEventListener("click", () => showDepTab("npm"));
+	document.getElementById("tab-composer").addEventListener("click", () => showDepTab("composer"));
+	document.getElementById("tab-npm-prod").addEventListener("click", () => { npmDev = false; renderNpm(); });
+	document.getElementById("tab-npm-dev").addEventListener("click", () => { npmDev = true; renderNpm(); });
+	renderNpm();
+	showDepTab("runtime");
+}
+
+function renderRules() {
+	document.getElementById("rules").innerHTML = DATA.rules.map((rule) => `
+		<div class="rule"><b>${esc(rule.package)}</b>
+			<span class="muted"> may import ${rule.may_import.length ? esc(rule.may_import.join(", ")) : "no other workspace package"}</span>
+		</div>
+	`).join("");
+}
+
+function buildTree() {
+	const root = { dirs: {}, files: [] };
+	const ensure = (dirPath) => {
+		let node = root;
+		for (const part of dirPath.split("/")) {
+			node.dirs[part] = node.dirs[part] || { dirs: {}, files: [] };
+			node = node.dirs[part];
+		}
+	};
+	for (const dir of DATA.dirs || []) ensure(dir);
+	const paths = DATA.tree || DATA.files.map((file) => file.path);
+	for (const path of paths) {
+		const parts = path.split("/");
+		let node = root;
+		for (const part of parts.slice(0, -1)) {
+			node.dirs[part] = node.dirs[part] || { dirs: {}, files: [] };
+			node = node.dirs[part];
+		}
+		node.files.push({ path });
+	}
+	return root;
+}
+
+const openDirs = new Set();
+const ignoredPaths = new Set(DATA.ignored || []);
+const CHEVRON = `<svg class="twist-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.2L10 8l-4 3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+function svgIcon(body) {
+	return `<svg viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`;
+}
+const FOLDER_BODY = `<path fill="#dcb67a" d="M1.2 3.4h4.4L6.6 4.8h8.2V13H1.2z"/><path fill="#c9a56a" d="M1.2 6.2h13.6V4.8H6.6L5.6 3.4H1.2z"/>`;
+const FOLDER_OPEN_BODY = `<path fill="#dcb67a" d="M1.2 2.8h4.2l1 1.3h8.2v1.3H1.2z"/><path fill="#e6c48a" d="M1 6.4h14L13.6 13.2H2.2z"/>`;
+const ICONS = {
+	folder: svgIcon(FOLDER_BODY),
+	folderOpen: svgIcon(FOLDER_OPEN_BODY),
+	folderGit: svgIcon(`${FOLDER_BODY}<path fill="#f05133" d="M11.2 9.2 12.6 10.6 11.2 12 9.8 10.6z"/>`),
+	folderGitOpen: svgIcon(`${FOLDER_OPEN_BODY}<path fill="#f05133" d="M11.2 8.6 12.6 10 11.2 11.4 9.8 10z"/>`),
+	folderJs: svgIcon(`${FOLDER_BODY}<circle cx="11.4" cy="10.2" r="1.5" fill="#f77737"/>`),
+	folderJsOpen: svgIcon(`${FOLDER_OPEN_BODY}<circle cx="11.4" cy="10.2" r="1.5" fill="#f77737"/>`),
+	json: svgIcon(`<path d="M6.1 2.7C4.6 3.4 4.2 4.5 4.2 5.6v1.1c0 .7-.5 1-1.1 1.2.6.2 1.1.5 1.1 1.2v1.1c0 1.1.4 2.2 1.9 2.9" fill="none" stroke="#5c564e" stroke-width="1.15" stroke-linecap="round"/><path d="M9.9 2.7c1.5.7 1.9 1.8 1.9 2.9v1.1c0 .7.5 1 1.1 1.2-.6.2-1.1.5-1.1 1.2v1.1c0 1.1-.4 2.2-1.9 2.9" fill="none" stroke="#5c564e" stroke-width="1.15" stroke-linecap="round"/><rect x="6.9" y="6.9" width="2.2" height="2.2" fill="#f77737" transform="rotate(45 8 8)"/>`),
+	yaml: svgIcon(`<path fill="#5c564e" d="M2.4 5.2 4.6 7 2.4 8.8l2.2 1.8-2.2 1.8 1.1 1.1 3.3-2.9-3.3-2.9zM13.6 5.2 11.4 7l2.2 1.8-2.2 1.8 2.2 1.8-1.1 1.1L9.2 10.7l3.3-2.9z"/><circle fill="#ffb612" cx="8" cy="6.2" r="1.15"/><circle fill="#ffb612" cx="8" cy="10.2" r="1.15"/>`),
+	ts: svgIcon(`<text x="1.1" y="11.4" font-size="7.2" font-family="ui-sans-serif,system-ui" font-weight="700" fill="#497ecf">TS</text>`),
+	tsx: svgIcon(`<text x="0.4" y="11.4" font-size="6.2" font-family="ui-sans-serif,system-ui" font-weight="700" fill="#497ecf">TSX</text>`),
+	js: svgIcon(`<text x="1.6" y="11.4" font-size="7.4" font-family="ui-sans-serif,system-ui" font-weight="700" fill="#f77737">JS</text>`),
+	md: svgIcon(`<path fill="#6e6e6e" d="M1.6 4h2.6l1.3 2 1.3-2H9.4v6.2H7.6V6.4L6.4 8.2 5.2 6.4v3.8H1.6z"/><path fill="#5c564e" d="M10.2 4H14l-1.9 2.2L14 8.4h-1.5L11.2 7v3.2H10.2z"/>`),
+	html: svgIcon(`<path fill="#5c564e" d="M2.2 4.4 4.3 8 2.2 11.6l1.2 1.1L6.2 8 3.4 3.3zM13.8 4.4 11.7 8l2.1 3.6-1.2 1.1L9.8 8l2.8-4.7z"/><circle fill="#0095d7" cx="8" cy="8" r="2.15"/>`),
+	css: svgIcon(`<text x="2.2" y="12" font-size="9" font-family="ui-sans-serif,system-ui" font-weight="700" fill="#519aba">#</text>`),
+	py: svgIcon(`<text x="1.2" y="11.4" font-size="7.2" font-family="ui-sans-serif,system-ui" font-weight="700" fill="#879636">Py</text>`),
+	sh: svgIcon(`<path fill="#5c564e" d="M3 4.8 7.2 8 3 11.2 4.1 12.4 9.2 8 4.1 3.6z"/><rect fill="#5c564e" x="8.4" y="10.6" width="4.8" height="1.4" rx=".3"/>`),
+	docker: svgIcon(`<path fill="#1ba1e2" d="M3.2 8.2h1.7V6.6h1.7v1.6h1.7V6.6H10V8.2h1.6V6.6h1.7v1.6h1.5v1.5H6.2c-.2 1.6.6 2.6 2.2 2.8 1.2.2 2.2-.1 3-.8l.7.9c-1.1.9-2.5 1.3-4.1 1.1-2.4-.3-3.8-1.8-4.1-4H3.2z"/>`),
+	git: svgIcon(`<path fill="#5c564e" d="M8 1.8 13.2 7 8 12.2 2.8 7z"/><path fill="#f05133" d="M8 3.4 11.6 7 8 10.6 4.4 7z"/>`),
+	npm: svgIcon(`<rect x="1.4" y="3.4" width="13.2" height="9.2" rx=".4" fill="#cb3837"/><path fill="#fff" d="M3.2 5.2h1.5v5.4H6.2V5.2h1.5v6.6H3.2zM9 5.2h3.6v6.6H11v-5h-1.2v5H9z"/>`),
+	image: svgIcon(`<rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="#8a8378" stroke-width="1.1"/><circle cx="5.4" cy="6.2" r="1.1" fill="#8a8378"/><path fill="#8a8378" d="M3.2 11.4 6.4 8.2 8.2 10l2-2.2 2.6 3.6z"/>`),
+	file: svgIcon(`<path fill="#9a948c" d="M3.4 1.6h5.6L12.6 5.2v9.2H3.4z"/><path fill="#f6f4ef" d="M9 1.6v3.6h3.6z"/>`),
+};
+const EXT_ICON = {
+	json: "json", yml: "yaml", yaml: "yaml",
+	ts: "ts", tsx: "tsx", js: "js", mjs: "js", cjs: "js",
+	md: "md", html: "html", css: "css", py: "py",
+	sh: "sh", bash: "sh", zsh: "sh",
+	png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", svg: "image", mp4: "image", webm: "image",
+};
+
+function folderIcon(name, open) {
+	if (name === ".git") return open ? ICONS.folderGitOpen : ICONS.folderGit;
+	if (name === "node_modules") return open ? ICONS.folderJsOpen : ICONS.folderJs;
+	return open ? ICONS.folderOpen : ICONS.folder;
+}
+
+function fileIcon(name) {
+	const lower = name.toLowerCase();
+	if (lower === "package.json" || lower === "package-lock.json" || lower === ".npmrc") return ICONS.npm;
+	if (lower === ".gitignore" || lower === ".gitattributes") return ICONS.git;
+	if (lower === "dockerfile" || lower.startsWith("docker-compose")) return ICONS.docker;
+	const ext = lower.includes(".") ? lower.split(".").pop() : "";
+	return ICONS[EXT_ICON[ext] || "file"];
+}
+
+const treeFilter = { case: false, word: false, regex: false };
+
+function escapeReg(s) {
+	return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compileFilter(query) {
+	if (!query) return null;
+	const flags = treeFilter.case ? "" : "i";
+	try {
+		if (treeFilter.regex) return new RegExp(treeFilter.word ? `\\b(?:${query})\\b` : query, flags);
+		if (treeFilter.word) return new RegExp(`\\b${escapeReg(query)}\\b`, flags);
+		return null;
+	} catch {
+		return { invalid: true };
+	}
+}
+
+function textHit(text, query, re) {
+	if (re && re.invalid) return false;
+	if (re) return re.test(text);
+	const hay = treeFilter.case ? text : text.toLowerCase();
+	const needle = treeFilter.case ? query : query.toLowerCase();
+	return hay.includes(needle);
+}
+
+function highlight(name, query, re) {
+	if (!query || (re && re.invalid)) return esc(name);
+	if (re) {
+		const match = re.exec(name);
+		if (!match || match[0] === "") return esc(name);
+		const at = match.index;
+		return esc(name.slice(0, at)) + `<mark>${esc(name.slice(at, at + match[0].length))}</mark>` + esc(name.slice(at + match[0].length));
+	}
+	const hay = treeFilter.case ? name : name.toLowerCase();
+	const needle = treeFilter.case ? query : query.toLowerCase();
+	const at = hay.indexOf(needle);
+	if (at < 0) return esc(name);
+	return esc(name.slice(0, at)) + `<mark>${esc(name.slice(at, at + needle.length))}</mark>` + esc(name.slice(at + needle.length));
+}
+
+function branchMatches(node, path, name, query, re) {
+	if (textHit(name, query, re) || textHit(path, query, re)) return true;
+	if (node.files.some((file) => textHit(file.path, query, re))) return true;
+	return Object.entries(node.dirs).some(([child, next]) => branchMatches(next, path + "/" + child, child, query, re));
+}
+
+function treeRow(kind, name, depth, opts) {
+	const guides = Array.from({ length: depth }, () => `<span class="guide"></span>`).join("");
+	const twist = kind === "dir"
+		? `<span class="twist${opts.open ? " open" : ""}">${CHEVRON}</span>`
+		: `<span class="twist"></span>`;
+	const icon = kind === "dir" ? folderIcon(name, opts.open) : fileIcon(name);
+	const cls = ["tl-row", opts.hot ? "hot" : "", ignoredPaths.has(opts.path) ? "ignored" : ""].filter(Boolean).join(" ");
+	const attr = kind === "dir" ? `data-dir="${esc(opts.path)}"` : `data-path="${esc(opts.path)}"`;
+	return `<button type="button" class="${cls}" ${attr} title="${esc(opts.path)}">${guides}${twist}<span class="ficon">${icon}</span><span class="label">${highlight(name, opts.query, opts.re)}</span></button>`;
+}
+
+function renderBranch(node, path, depth, query, re) {
+	let html = "";
+	const dirs = Object.keys(node.dirs).sort((a, b) => a.localeCompare(b));
+	for (const name of dirs) {
+		const childPath = path ? `${path}/${name}` : name;
+		const child = node.dirs[name];
+		if (query && !branchMatches(child, childPath, name, query, re)) continue;
+		const open = query ? true : openDirs.has(childPath);
+		html += treeRow("dir", name, depth, { path: childPath, open, query, re });
+		if (open) html += renderBranch(child, childPath, depth + 1, query, re);
+	}
+	const files = node.files.slice().sort((a, b) => a.path.localeCompare(b.path));
+	for (const file of files) {
+		if (query && !textHit(file.path, query, re)) continue;
+		const name = file.path.split("/").pop();
+		html += treeRow("file", name, depth, {
+			path: file.path,
+			hot: outsidePaths.has(file.path),
+			query,
+			re,
+		});
+	}
+	return html;
+}
+
+function renderTree() {
+	const host = document.getElementById("tree");
+	const input = document.getElementById("tree-filter");
+	const query = input.value.trim();
+	const re = compileFilter(query);
+	input.classList.toggle("bad", Boolean(re && re.invalid));
+	if (re && re.invalid) {
+		host.innerHTML = `<p class="tree-empty">That pattern isn't valid</p>`;
+		return;
+	}
+	const html = renderBranch(buildTree(), "", 0, query, re);
+	host.innerHTML = html || `<p class="tree-empty">No matching files</p>`;
+	host.querySelectorAll("[data-dir]").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			if (query) return;
+			const dir = btn.dataset.dir;
+			if (openDirs.has(dir)) openDirs.delete(dir);
+			else openDirs.add(dir);
+			renderTree();
+		});
+	});
+	host.querySelectorAll("[data-path]").forEach((btn) => {
+		btn.addEventListener("click", () => select({ type: "file", path: btn.dataset.path }));
+	});
+	markTree();
+}
+
+function markTree() {
+	document.querySelectorAll("#tree [data-path]").forEach((btn) => {
+		btn.classList.toggle("on", selected && selected.type === "file" && btn.dataset.path === selected.path);
+	});
+}
+
+function revealInTree(path) {
+	const parts = path.split("/");
+	parts.pop();
+	let acc = "";
+	for (const part of parts) {
+		acc = acc ? `${acc}/${part}` : part;
+		openDirs.add(acc);
+	}
+	const filter = document.getElementById("tree-filter");
+	if (filter.value) {
+		filter.value = "";
+	}
+	renderTree();
+	const btn = document.querySelector(`#tree [data-path="${CSS.escape(path)}"]`);
+	btn?.scrollIntoView({ block: "nearest" });
+}
+
+const TABLE_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#1e4d3a" d="M2 2.5h12v11H2z"/><path fill="#fff" d="M3 4.2h10v1.2H3zM3 6.6h10v1H3zM3 8.8h10v1H3zM3 11h10v1H3z"/></svg>`;
+
+function renderTables() {
+	const host = document.getElementById("table-list");
+	host.innerHTML = DATA.tables.map((table) => `
+		<button type="button" class="tl-row" data-sql="${esc(table.sql)}" title="${table.columns.length} columns">
+			<span class="twist"></span>
+			<span class="ficon">${TABLE_ICON}</span>
+			<span class="label">${esc(table.sql)}</span>
+		</button>
+	`).join("");
+	host.querySelectorAll("[data-sql]").forEach((btn) => {
+		btn.addEventListener("click", () => select({ type: "table", sql: btn.dataset.sql }));
+	});
+}
+
+const DB_W = 248;
+const HEAD_H = 26;
+const COL_H = 18;
+const dbViewport = document.getElementById("db-viewport");
+const dbWorld = document.getElementById("db-world");
+const dbWires = document.getElementById("db-wires");
+const dbCam = saved.dbCam || { x: 40, y: 36, scale: 1 };
+let dbFitted = Boolean(saved.dbCam);
+
+function indexBlock(table) {
+	const count = (table.indexes || []).length;
+	return count ? 1 + 16 + count * 16 : 0;
+}
+
+function cardHeight(table) {
+	return HEAD_H + table.columns.length * COL_H + indexBlock(table);
+}
+
+function layoutTables() {
+	const byExport = Object.fromEntries(DATA.tables.map((table) => [table.export, table]));
+	const exportToSql = Object.fromEntries(DATA.tables.map((table) => [table.export, table.sql]));
+	const memo = {};
+	function depthOf(name, seen) {
+		if (memo[name] != null) return memo[name];
+		const table = byExport[name];
+		if (!table) return 0;
+		if (seen.has(name)) return 0;
+		const next = new Set(seen);
+		next.add(name);
+		const refs = table.references.filter((ref) => byExport[ref] && ref !== name);
+		const depth = refs.length ? 1 + Math.max(...refs.map((ref) => depthOf(ref, next))) : 0;
+		memo[name] = depth;
+		return depth;
+	}
+	const layers = [];
+	for (const table of DATA.tables) {
+		const depth = depthOf(table.export, new Set());
+		(layers[depth] ||= []).push(table);
+	}
+	const gapX = 72;
+	const widest = Math.max(...layers.map((row) => row.length));
+	const positions = {};
+	let y = 0;
+	layers.forEach((row) => {
+		const anchor = (table) => {
+			const xs = table.references
+				.map((ref) => exportToSql[ref])
+				.filter((sql) => positions[sql])
+				.map((sql) => positions[sql].x);
+			if (!xs.length) return 0;
+			return xs.reduce((sum, x) => sum + x, 0) / xs.length;
+		};
+		row.sort((a, b) => anchor(a) - anchor(b) || a.sql.localeCompare(b.sql));
+		const rowWidth = row.length * DB_W + (row.length - 1) * gapX;
+		const origin = (widest * DB_W + (widest - 1) * gapX - rowWidth) / 2;
+		row.forEach((table, x) => {
+			positions[table.sql] = { x: origin + x * (DB_W + gapX), y };
+		});
+		y += Math.max(...row.map(cardHeight)) + 64;
+	});
+	return positions;
+}
+
+const dbPositions = { ...layoutTables(), ...(saved.dbPositions || {}) };
+const tableBySql = Object.fromEntries(DATA.tables.map((table) => [table.sql, table]));
+
+function applyDbCamera() {
+	dbWorld.style.transform = `translate(${dbCam.x}px, ${dbCam.y}px) scale(${dbCam.scale})`;
+}
+
+function fitDb() {
+	const ids = Object.keys(dbPositions);
+	if (!ids.length || dbViewport.clientHeight < 40) return;
+	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	for (const id of ids) {
+		const pos = dbPositions[id];
+		minX = Math.min(minX, pos.x);
+		minY = Math.min(minY, pos.y);
+		maxX = Math.max(maxX, pos.x + DB_W);
+		maxY = Math.max(maxY, pos.y + cardHeight(tableBySql[id]));
+	}
+	const pad = 48;
+	const vw = dbViewport.clientWidth;
+	const vh = dbViewport.clientHeight;
+	dbCam.scale = Math.min(1, (vw - pad * 2) / (maxX - minX), (vh - pad * 2) / (maxY - minY));
+	dbCam.scale = Math.max(0.2, dbCam.scale);
+	dbCam.x = (vw - (maxX - minX) * dbCam.scale) / 2 - minX * dbCam.scale;
+	dbCam.y = (vh - (maxY - minY) * dbCam.scale) / 2 - minY * dbCam.scale;
+	applyDbCamera();
+	dbFitted = true;
+}
+
+function dbEdges() {
+	const exportToSql = Object.fromEntries(DATA.tables.map((table) => [table.export, table.sql]));
+	const edges = [];
+	for (const table of DATA.tables) {
+		for (const link of table.links || []) {
+			const to = exportToSql[link.table];
+			const target = to && tableBySql[to];
+			if (!target || !dbPositions[to]) continue;
+			if (!table.columns.some((col) => col.name === link.column)) continue;
+			if (!target.columns.some((col) => col.name === link.to)) continue;
+			edges.push({ from: table.sql, fromCol: link.column, to, toCol: link.to });
+		}
+	}
+	return edges;
+}
+
+function columnPoint(sql, column, side) {
+	const table = tableBySql[sql];
+	const index = table.columns.findIndex((col) => col.name === column);
+	const pos = dbPositions[sql];
+	return {
+		x: side === "right" ? pos.x + DB_W : pos.x,
+		y: pos.y + HEAD_H + index * COL_H + COL_H / 2,
+	};
+}
+
+function drawDbWires() {
+	const edges = dbEdges();
+	let minX = 0, minY = 0, maxX = 900, maxY = 700;
+	for (const [sql, pos] of Object.entries(dbPositions)) {
+		minX = Math.min(minX, pos.x - 120);
+		minY = Math.min(minY, pos.y - 80);
+		maxX = Math.max(maxX, pos.x + DB_W + 120);
+		maxY = Math.max(maxY, pos.y + cardHeight(tableBySql[sql]) + 80);
+	}
+	const width = maxX - minX;
+	const height = maxY - minY;
+	dbWires.setAttribute("viewBox", `${minX} ${minY} ${width} ${height}`);
+	dbWires.setAttribute("width", String(width));
+	dbWires.setAttribute("height", String(height));
+	dbWires.style.left = minX + "px";
+	dbWires.style.top = minY + "px";
+	const ns = "http://www.w3.org/2000/svg";
+	dbWires.replaceChildren();
+	const selectedSql = selected && selected.type === "table" ? selected.sql : "";
+	for (const edge of edges) {
+		const fromPos = dbPositions[edge.from];
+		const toPos = dbPositions[edge.to];
+		const toTheRight = toPos.x + DB_W / 2 >= fromPos.x + DB_W / 2;
+		const fromSide = toTheRight ? "right" : "left";
+		const toSide = toTheRight ? "left" : "right";
+		const a = columnPoint(edge.from, edge.fromCol, fromSide);
+		const b = columnPoint(edge.to, edge.toCol, toSide);
+		const bend = Math.max(36, Math.abs(b.x - a.x) * 0.45);
+		const c1 = fromSide === "right" ? a.x + bend : a.x - bend;
+		const c2 = toSide === "left" ? b.x - bend : b.x + bend;
+		const path = document.createElementNS(ns, "path");
+		path.setAttribute("d", `M ${a.x} ${a.y} C ${c1} ${a.y}, ${c2} ${b.y}, ${b.x} ${b.y}`);
+		path.setAttribute("stroke-width", "1.4");
+		if (selectedSql && (selectedSql === edge.from || selectedSql === edge.to)) path.classList.add("on");
+		dbWires.appendChild(path);
+	}
+}
+
+function renderDiagram() {
+	const linked = new Set();
+	for (const edge of dbEdges()) {
+		linked.add(`${edge.from}:${edge.fromCol}`);
+		linked.add(`${edge.to}:${edge.toCol}`);
+	}
+	for (const table of DATA.tables) {
+		const pos = dbPositions[table.sql];
+		const card = document.createElement("button");
+		card.type = "button";
+		card.className = "db-card";
+		card.style.left = pos.x + "px";
+		card.style.top = pos.y + "px";
+		card.dataset.sql = table.sql;
+		const indexes = table.indexes || [];
+		card.innerHTML = `<strong>${esc(table.sql)}</strong>` + table.columns.map((col) => `
+			<span class="db-col${linked.has(`${table.sql}:${col.name}`) ? " fk" : ""}" data-col="${esc(col.name)}">
+				<span class="lhs"><span class="pk-mark">${col.pk ? "PK" : ""}</span><span class="nm">${esc(col.name)}</span></span>
+				<span class="ty">${esc(col.type)}</span>
+			</span>
+		`).join("") + (indexes.length ? `
+			<div class="db-idx">
+				<div class="db-idx-h">Indexes</div>
+				${indexes.map((item) => `
+					<div class="db-idx-row" title="${esc(item.name)}">
+						<span class="nm">${esc(item.name)}</span>
+						<span class="ty">${esc(item.columns.join(", "))}</span>
+					</div>
+				`).join("")}
+			</div>
+		` : "");
+		let drag = null;
+		card.addEventListener("pointerdown", (event) => {
+			event.stopPropagation();
+			drag = { x: event.clientX, y: event.clientY, ox: dbPositions[table.sql].x, oy: dbPositions[table.sql].y, moved: false };
+			card.setPointerCapture(event.pointerId);
+		});
+		card.addEventListener("pointermove", (event) => {
+			if (!drag) return;
+			const dx = event.clientX - drag.x;
+			const dy = event.clientY - drag.y;
+			if (Math.hypot(dx, dy) > 4) drag.moved = true;
+			dbPositions[table.sql] = { x: drag.ox + dx / dbCam.scale, y: drag.oy + dy / dbCam.scale };
+			card.style.left = dbPositions[table.sql].x + "px";
+			card.style.top = dbPositions[table.sql].y + "px";
+			drawDbWires();
+		});
+		card.addEventListener("pointerup", () => {
+			if (drag && drag.moved) {
+				card.dataset.dragged = "1";
+				save();
+			}
+			drag = null;
+		});
+		card.addEventListener("click", () => {
+			if (card.dataset.dragged === "1") {
+				card.dataset.dragged = "";
+				return;
+			}
+			select({ type: "table", sql: table.sql });
+		});
+		dbWorld.appendChild(card);
+	}
+	drawDbWires();
+	applyDbCamera();
+}
+
+function markTables() {
+	const sql = selected && selected.type === "table" ? selected.sql : "";
+	document.querySelectorAll("#table-list [data-sql]").forEach((row) => {
+		row.classList.toggle("on", row.dataset.sql === sql);
+	});
+	document.querySelectorAll(".db-card").forEach((card) => {
+		card.classList.toggle("on", card.dataset.sql === sql);
+	});
+	const live = new Set();
+	if (sql) {
+		for (const edge of dbEdges()) {
+			if (edge.from === sql || edge.to === sql) {
+				live.add(`${edge.from}:${edge.fromCol}`);
+				live.add(`${edge.to}:${edge.toCol}`);
+			}
+		}
+	}
+	document.querySelectorAll(".db-col").forEach((row) => {
+		const key = `${row.closest(".db-card").dataset.sql}:${row.dataset.col}`;
+		row.classList.toggle("live", live.has(key));
+	});
+	drawDbWires();
+}
+
+function setupDbCamera() {
+	dbViewport.addEventListener("wheel", (event) => {
+		event.preventDefault();
+		const next = dbCam.scale * (event.deltaY < 0 ? 1.08 : 1 / 1.08);
+		const rect = dbViewport.getBoundingClientRect();
+		const mx = event.clientX - rect.left;
+		const my = event.clientY - rect.top;
+		const scale = Math.min(2.2, Math.max(0.2, next));
+		const wx = (mx - dbCam.x) / dbCam.scale;
+		const wy = (my - dbCam.y) / dbCam.scale;
+		dbCam.scale = scale;
+		dbCam.x = mx - wx * scale;
+		dbCam.y = my - wy * scale;
+		applyDbCamera();
+		save();
+	}, { passive: false });
+	let drag = null;
+	dbViewport.addEventListener("pointerdown", (event) => {
+		if (event.target.closest(".db-card")) return;
+		drag = { x: event.clientX, y: event.clientY, camX: dbCam.x, camY: dbCam.y };
+		dbViewport.classList.add("panning");
+		dbViewport.setPointerCapture(event.pointerId);
+	});
+	dbViewport.addEventListener("pointermove", (event) => {
+		if (!drag) return;
+		dbCam.x = drag.camX + event.clientX - drag.x;
+		dbCam.y = drag.camY + event.clientY - drag.y;
+		applyDbCamera();
+	});
+	function endDrag() {
+		if (drag) save();
+		drag = null;
+		dbViewport.classList.remove("panning");
+	}
+	dbViewport.addEventListener("pointerup", endDrag);
+	dbViewport.addEventListener("pointercancel", endDrag);
+}
+
+let SOURCES = null;
+let editorPath = "";
+const folded = new Set();
+const FOLD_CHEVRON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.2L10 8l-4 3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const KEYWORDS = new Set("as async await break case catch class const continue debugger default delete do else enum export extends false finally for from function if implements import in instanceof interface let new null of private protected public return static super switch this throw true try type typeof undefined var void while with yield".split(" "));
+
+function highlightLines(text) {
+	const lines = [];
+	let html = "";
+	let i = 0;
+	function newline() { lines.push(html); html = ""; }
+	function eat(j, cls) {
+		const bits = text.slice(i, j).split("\n");
+		bits.forEach((bit, idx) => {
+			if (idx) newline();
+			if (bit) html += cls ? `<span class="${cls}">${esc(bit)}</span>` : esc(bit);
+		});
+		i = j;
+	}
+	while (i < text.length) {
+		const rest = text.slice(i);
+		if (rest.startsWith("//")) {
+			const nl = text.indexOf("\n", i);
+			eat(nl < 0 ? text.length : nl, "tok-c");
+			continue;
+		}
+		if (rest.startsWith("/*")) {
+			const end = text.indexOf("*/", i + 2);
+			eat(end < 0 ? text.length : end + 2, "tok-c");
+			continue;
+		}
+		const ch = text[i];
+		if (ch === "'" || ch === '"' || ch === "`") {
+			let j = i + 1;
+			while (j < text.length) {
+				if (text[j] === "\\") { j += 2; continue; }
+				if (text[j] === ch) { j += 1; break; }
+				j += 1;
+			}
+			eat(j, "tok-s");
+			continue;
+		}
+		if (ch === "\n") { newline(); i += 1; continue; }
+		if (/[0-9]/.test(ch) && (i === 0 || /\W/.test(text[i - 1]))) {
+			let j = i + 1;
+			while (j < text.length && /[0-9._]/.test(text[j])) j += 1;
+			eat(j, "tok-n");
+			continue;
+		}
+		if (/[A-Za-z_$]/.test(ch)) {
+			let j = i + 1;
+			while (j < text.length && /[\w$]/.test(text[j])) j += 1;
+			eat(j, KEYWORDS.has(text.slice(i, j)) ? "tok-k" : "");
+			continue;
+		}
+		eat(i + 1, "");
+	}
+	lines.push(html);
+	return lines;
+}
+
+function foldKey(path, line) {
+	return `${path}:${line}`;
+}
+
+function hiddenLine(file, line) {
+	return file.symbols.some((symbol) => symbol.fold && folded.has(foldKey(file.path, symbol.line)) && line > symbol.line && line <= symbol.end);
+}
+
+function symbolAt(file, line) {
+	const hits = file.symbols.filter((symbol) => symbol.line && line >= symbol.line && line <= symbol.end);
+	hits.sort((a, b) => (a.end - a.line) - (b.end - b.line));
+	return hits[0] || null;
+}
+
+function renderEditor() {
+	const body = document.getElementById("editor-body");
+	const file = fileByPath[editorPath] || { path: editorPath, symbols: [] };
+	const source = SOURCES && SOURCES[editorPath];
+	if (source == null) {
+		body.innerHTML = `<p class="tree-empty">${SOURCES ? "This file is listed. It is over 400KB, not text, or inside a tree too large to load." : "Loading the file…"}</p>`;
+		return;
+	}
+	const highlighted = highlightLines(source);
+	const active = selected && selected.symbol;
+	const html = [];
+	highlighted.forEach((code, index) => {
+		const line = index + 1;
+		if (hiddenLine(file, line)) return;
+		const starters = file.symbols.filter((symbol) => symbol.fold && symbol.line === line);
+		const open = starters.some((symbol) => !folded.has(foldKey(file.path, symbol.line)));
+		const collapsed = starters.some((symbol) => folded.has(foldKey(file.path, symbol.line)));
+		const marked = file.symbols.some((symbol) => active && symbol.name === active && line >= symbol.line && line <= symbol.end);
+		const fold = starters.length
+			? `<button type="button" class="fold${open && !collapsed ? " open" : ""}" data-fold="${line}" title="${collapsed ? "Unfold" : "Fold"}">${FOLD_CHEVRON}</button>`
+			: `<span class="fold-gap"></span>`;
+		html.push(`<div class="eline${marked ? " mark" : ""}" data-line="${line}"><div class="gutter">${fold}<span class="ln">${line}</span></div><div class="code">${code}${collapsed ? `<span class="tok-c"> …</span>` : ""}</div></div>`);
+	});
+	body.innerHTML = html.join("");
+	const marked = body.querySelector(".eline.mark");
+	marked?.scrollIntoView({ block: "center" });
+}
+
+function showEditor(path) {
+	editorPath = path;
+	const editor = document.getElementById("editor");
+	editor.hidden = false;
+	document.getElementById("editor-path").textContent = path;
+	renderEditor();
+}
+
+function revealPackage(id) {
+	const pos = positions[id];
+	if (!pos) return;
+	const width = 200 * cam.scale;
+	const height = 78 * cam.scale;
+	const x = cam.x + pos.x * cam.scale;
+	const y = cam.y + pos.y * cam.scale;
+	const vw = viewport.clientWidth;
+	const vh = viewport.clientHeight;
+	if (x < 8 || y < 8 || x + width > vw - 8 || y + height > vh - 8) {
+		cam.x = vw / 2 - (pos.x + 100) * cam.scale;
+		cam.y = vh * 0.42 - (pos.y + 36) * cam.scale;
+		applyCamera();
+		save();
+	}
+}
+
+function setupEditor() {
+	document.getElementById("editor-body").addEventListener("click", (event) => {
+		const fold = event.target.closest("[data-fold]");
+		if (fold) {
+			const key = foldKey(editorPath, Number(fold.dataset.fold));
+			if (folded.has(key)) folded.delete(key);
+			else folded.add(key);
+			renderEditor();
+			return;
+		}
+		const lineEl = event.target.closest(".ln");
+		if (!lineEl) return;
+		const file = fileByPath[editorPath];
+		const line = Number(lineEl.closest(".eline").dataset.line);
+		const symbol = file && symbolAt(file, line);
+		if (symbol) select({ type: "file", path: editorPath, symbol: symbol.name });
+	});
+	function foldDepth(file, symbol) {
+		let depth = 1;
+		for (const other of file.symbols) {
+			if (!other.fold || other.line === symbol.line) continue;
+			if (other.line < symbol.line && other.end >= symbol.end) depth += 1;
+		}
+		return depth;
+	}
+	function foldToLevel(level) {
+		const file = fileByPath[editorPath];
+		if (!file) return;
+		for (const symbol of file.symbols) {
+			if (!symbol.fold) continue;
+			const key = foldKey(file.path, symbol.line);
+			if (foldDepth(file, symbol) >= level) folded.add(key);
+			else folded.delete(key);
+		}
+		renderEditor();
+	}
+	document.getElementById("fold-1").addEventListener("click", () => foldToLevel(1));
+	document.getElementById("fold-2").addEventListener("click", () => foldToLevel(2));
+	document.getElementById("fold-3").addEventListener("click", () => foldToLevel(3));
+	document.getElementById("fold-all").addEventListener("click", () => {
+		const file = fileByPath[editorPath];
+		if (!file) return;
+		for (const symbol of file.symbols) {
+			if (symbol.fold) folded.add(foldKey(file.path, symbol.line));
+		}
+		renderEditor();
+	});
+	document.getElementById("unfold-all").addEventListener("click", () => {
+		const file = fileByPath[editorPath];
+		if (!file) return;
+		for (const symbol of file.symbols) folded.delete(foldKey(file.path, symbol.line));
+		renderEditor();
+	});
+	document.getElementById("editor-close").addEventListener("click", () => {
+		document.getElementById("editor").hidden = true;
+	});
+	fetch("sources.json").then((res) => res.json()).then((data) => {
+		SOURCES = data;
+		if (editorPath) renderEditor();
+	});
+}
+
+function markSelection() {
+	document.querySelectorAll(".card").forEach((card) => {
+		card.classList.toggle("on", selected && (
+			(selected.type === "pkg" && card.dataset.pkg === selected.id) ||
+			(selected.type === "file" && fileByPath[selected.path] && card.dataset.pkg === fileByPath[selected.path].package)
+		));
+	});
+	drawWires();
+	markTree();
+}
+
+function select(next) {
+	selected = next;
+	document.getElementById("hits").hidden = true;
+	if (next.type === "table") {
+		showPage("db");
+		showTable(next.sql);
+		markTables();
+		return;
+	}
+	showPage("map");
+	markSelection();
+	if (next.type === "pkg") showPackage(next.id);
+	else if (next.type === "file") {
+		showFile(next.path, next.symbol || null);
+		revealInTree(next.path);
+	} else if (next.type === "edge") showEdge(next.from, next.to);
+}
+
+function showPackage(id) {
+	const pkg = pkgById[id];
+	const files = DATA.files.filter((file) => file.package === id && !file.test);
+	const tests = DATA.files.filter((file) => file.package === id && file.test);
+	const incoming = DATA.edges.filter((edge) => edge.to === id);
+	const outgoing = DATA.edges.filter((edge) => edge.from === id);
+	detail.innerHTML = `
+		<h3>${esc(id)}</h3>
+		<p class="role">${esc(pkg.role)}</p>
+		<p class="muted">${pkg.files} files · ${pkg.tests} tests</p>
+		<h2>Installed packages it imports</h2>
+		<div class="chips">${pkg.externals.slice(0, 18).map((item) => `<span class="chip">${esc(item.name)} <span class="muted">${item.count}</span></span>`).join("") || `<span class="muted">none</span>`}</div>
+		<h2>Workspace edges</h2>
+		<ul class="plain">
+			${outgoing.map((edge) => `<li><button type="button" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}">out → ${esc(edge.to)} <span class="muted">${edge.imports}</span></button></li>`).join("")}
+			${incoming.map((edge) => `<li><button type="button" data-from="${esc(edge.from)}" data-to="${esc(edge.to)}">in ← ${esc(edge.from)} <span class="muted">${edge.imports}</span></button></li>`).join("")}
+		</ul>
+		<h2>Files</h2>
+		<ul class="plain">${files.map(fileButton).join("")}</ul>
+		${tests.length ? `<h2>Tests</h2><ul class="plain">${tests.map(fileButton).join("")}</ul>` : ""}
+	`;
+	wireDetail();
+}
+
+function shortPath(file) {
+	const prefix = PKG_DIR[file.package] || "";
+	return file.path.startsWith(prefix) ? file.path.slice(prefix.length) : file.path;
+}
+
+function fileButton(file) {
+	const pubs = file.symbols.filter((symbol) => symbol.visibility === "public").length;
+	return `<li><button type="button" data-file="${esc(file.path)}">${esc(shortPath(file))} <span class="muted">${pubs} public</span></button></li>`;
+}
+
+function showFile(path, symbol) {
+	const file = fileByPath[path];
+	if (!file) {
+		detail.innerHTML = `
+			<h3>${esc(path.split("/").pop())}</h3>
+			<p class="role">${esc(path)}</p>
+			<p class="muted">In the tree. The map still follows the TypeScript.</p>
+		`;
+		return;
+	}
+	const top = file.symbols.filter((item) => item.kind !== "method");
+	const methods = file.symbols.filter((item) => item.kind === "method");
+	const pubs = top.filter((item) => item.visibility === "public");
+	const priv = top.filter((item) => item.visibility === "private");
+	detail.innerHTML = `
+		<button type="button" class="back" data-pkg="${esc(file.package)}">${esc(file.package)}</button>
+		<h3>${esc(path.split("/").pop())}</h3>
+		<p class="role">${esc(path)}${file.test ? " · test" : ""}</p>
+		<p class="legend">Click a symbol to mark it in the file. The package card on the map is the one that holds this file.</p>
+		<h2>Public</h2>
+		<div class="chips" id="syms">${pubs.map((item) => chip(path, item)).join("") || `<span class="muted">none</span>`}</div>
+		<h2>Private</h2>
+		<div class="chips">${priv.map((item) => chip(path, item)).join("") || `<span class="muted">none</span>`}</div>
+		${methods.length ? `<h2>Methods</h2><div class="chips">${methods.map((item) => chip(path, item)).join("")}</div>` : ""}
+		<div id="symbol-users"></div>
+		<h2>Imports</h2>
+		<ul class="plain">${file.imports.map(importRow).join("") || `<li class="muted">none</li>`}</ul>
+		<h2>Imported by</h2>
+		<ul class="plain">${file.imported_by.map((item) => `<li><button type="button" data-file="${esc(item)}">${esc(item)}</button></li>`).join("") || `<li class="muted">nothing in this repo</li>`}</ul>
+	`;
+	wireDetail();
+	if (symbol) showSymbolUsers(path, symbol);
+}
+
+function chip(path, symbol) {
+	const label = symbol.parent ? `${symbol.parent}.${symbol.name}` : symbol.name;
+	return `<button type="button" class="chip ${symbol.visibility === "private" ? "priv" : ""}" data-file="${esc(path)}" data-symbol="${esc(symbol.name)}">${esc(label)} <span class="muted">${esc(symbol.kind)}</span></button>`;
+}
+
+function importRow(item) {
+	const names = item.names.map((name) => name.defined_in
+		? `<button type="button" data-file="${esc(name.defined_in)}" data-symbol="${esc(name.name)}">${esc(name.name)}</button>`
+		: esc(name.name)).join(", ");
+	const where = item.external ? item.specifier : (item.resolved || item.specifier);
+	const target = item.resolved && !item.names.some((name) => name.defined_in) ? item.resolved : "";
+	return `<li>${target ? `<button type="button" data-file="${esc(target)}">${esc(where)}</button>` : `<span>${esc(where)}</span>`} <span class="muted">${names}</span></li>`;
+}
+
+function showSymbolUsers(path, name) {
+	const users = [];
+	for (const file of DATA.files) {
+		for (const item of file.imports) {
+			for (const binding of item.names) {
+				if (binding.name === name && binding.defined_in === path) users.push(file.path);
+			}
+		}
+	}
+	const host = document.getElementById("symbol-users");
+	host.innerHTML = `
+		<h2>Who imports ${esc(name)}</h2>
+		<ul class="plain">${[...new Set(users)].map((item) => `<li><button type="button" data-file="${esc(item)}">${esc(item)}</button></li>`).join("") || `<li class="muted">no importers found</li>`}</ul>
+	`;
+	host.querySelectorAll("[data-file]").forEach((node) => {
+		node.addEventListener("click", () => select({ type: "file", path: node.dataset.file }));
+	});
+	document.querySelectorAll("#syms .chip, .chips .chip").forEach((chipEl) => {
+		chipEl.classList.toggle("on", chipEl.dataset.symbol === name && chipEl.dataset.file === path);
+	});
+}
+
+function showEdge(from, to) {
+	const edge = DATA.edges.find((item) => item.from === from && item.to === to);
+	detail.innerHTML = `
+		<h3>${esc(from)} → ${esc(to)}</h3>
+		<p class="role">${edge.imports} imports${edge.outside ? ` · ${edge.outside} outside the rules` : ""}</p>
+		<ul class="plain">${edge.files.map((file) => `
+			<li><button type="button" data-file="${esc(file.file)}">${esc(file.file)}</button>
+			<span class="muted">${esc(file.names.join(", ") || file.specifier)}${file.test ? " · test" : ""}</span>
+			${file.why ? `<span class="why">${esc(file.why)}</span>` : ""}</li>
+		`).join("")}</ul>
+	`;
+	wireDetail();
+}
+
+function showTable(sql) {
+	const table = DATA.tables.find((item) => item.sql === sql);
+	document.getElementById("table-view").innerHTML = `
+		<h3>${esc(table.sql)}</h3>
+		<p class="role"><button type="button" class="back" data-file="${esc(table.file)}">${esc(table.file)}</button>
+			· export <code>${esc(table.export)}</code>${table.references.length ? ` · references ${esc(table.references.join(", "))}` : ""}</p>
+		<ul class="plain columns">${table.columns.map((col) => `<li>${col.pk ? `<b>PK</b> ` : ""}${esc(col.name)} <span class="muted">${esc(col.type)}</span></li>`).join("")}</ul>
+		${(table.indexes || []).length ? `<h2>Indexes</h2><ul class="plain">${table.indexes.map((item) => `<li><code>${esc(item.name)}</code> <span class="muted">${esc(item.columns.join(", "))}</span></li>`).join("")}</ul>` : ""}
+		<h2>Imported by</h2>
+		<ul class="plain">${table.imported_by.map((user) => `<li><button type="button" data-file="${esc(user.file)}">${esc(user.file)}</button> <span class="muted">${esc(user.name)}</span></li>`).join("") || `<li class="muted">no direct import of this export</li>`}</ul>
+	`;
+	document.getElementById("table-view").querySelectorAll("[data-file]").forEach((node) => {
+		node.addEventListener("click", () => {
+			if (node.dataset.file) select({ type: "file", path: node.dataset.file });
+		});
+	});
+}
+
+function wireDetail() {
+	detail.querySelectorAll("[data-pkg]").forEach((node) => {
+		node.addEventListener("click", () => select({ type: "pkg", id: node.dataset.pkg }));
+	});
+	detail.querySelectorAll("[data-file]").forEach((node) => {
+		node.addEventListener("click", () => {
+			if (!node.dataset.file) return;
+			select({ type: "file", path: node.dataset.file, symbol: node.dataset.symbol || null });
+		});
+	});
+	detail.querySelectorAll("[data-from]").forEach((node) => {
+		node.addEventListener("click", () => select({ type: "edge", from: node.dataset.from, to: node.dataset.to }));
+	});
+}
+
+function setupSearch() {
+	const input = document.getElementById("q");
+	const hits = document.getElementById("hits");
+	input.addEventListener("input", () => {
+		const q = input.value.trim().toLowerCase();
+		if (q.length < 2) {
+			hits.hidden = true;
+			return;
+		}
+		const rows = [];
+		for (const table of DATA.tables) {
+			if (table.sql.includes(q) || table.export.toLowerCase().includes(q)) {
+				rows.push({ html: `<b>${esc(table.sql)}</b> <span class="meta">table</span>`, go: () => select({ type: "table", sql: table.sql }) });
+			}
+		}
+		const seenPaths = new Set();
+		for (const file of DATA.files) {
+			if (rows.length > 24) break;
+			if (file.path.toLowerCase().includes(q)) {
+				seenPaths.add(file.path);
+				rows.push({ html: `<b>${esc(file.path)}</b> <span class="meta">file</span>`, go: () => select({ type: "file", path: file.path }) });
+			}
+			for (const symbol of file.symbols) {
+				if (rows.length > 24) break;
+				if (symbol.name.toLowerCase().includes(q)) {
+					rows.push({
+						html: `<b>${esc(symbol.name)}</b> <span class="meta">${esc(symbol.visibility)} ${esc(symbol.kind)} · ${esc(file.path)}</span>`,
+						go: () => select({ type: "file", path: file.path, symbol: symbol.name }),
+					});
+				}
+			}
+		}
+		for (const path of DATA.tree || []) {
+			if (rows.length > 24) break;
+			if (seenPaths.has(path)) continue;
+			if (path.toLowerCase().includes(q)) {
+				rows.push({ html: `<b>${esc(path)}</b> <span class="meta">file</span>`, go: () => select({ type: "file", path }) });
+			}
+		}
+		hits.innerHTML = rows.slice(0, 24).map((row) => `<button type="button">${row.html}</button>`).join("") || `<div class="meta" style="padding:8px">No matches</div>`;
+		hits.hidden = false;
+		hits.querySelectorAll("button").forEach((btn, i) => btn.addEventListener("click", rows[i].go));
+	});
+}
+
+function setupPages() {
+	document.querySelectorAll(".menu nav button").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			if (btn.dataset.page === "db") select({ type: "table", sql: (selected && selected.type === "table" && selected.sql) || "nodes" });
+			else if (btn.dataset.page === "rules") showPage("rules");
+			else if (btn.dataset.page === "info") showPage("info");
+			else if (btn.dataset.page === "review") showPage("review");
+			else showPage("map");
+		});
+	});
+	document.getElementById("tree-filter").addEventListener("input", renderTree);
+	document.getElementById("collapse-all").addEventListener("click", () => {
+		openDirs.clear();
+		const filter = document.getElementById("tree-filter");
+		if (filter.value) filter.value = "";
+		renderTree();
+	});
+	document.querySelectorAll(".ftog").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			treeFilter[btn.dataset.opt] = !treeFilter[btn.dataset.opt];
+			btn.classList.toggle("on", treeFilter[btn.dataset.opt]);
+			btn.setAttribute("aria-pressed", String(treeFilter[btn.dataset.opt]));
+			renderTree();
+		});
+	});
+}
+
+for (const name of Object.keys(buildTree().dirs)) openDirs.add(name);
+renderOutside();
+renderRules();
+renderProject();
+renderTree();
+renderTables();
+renderDiagram();
+setupDbCamera();
+renderMap();
+setupCamera();
+setupSearch();
+setupPages();
+setupEditor();
+detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports. Rust is an import outside the first-guess rules.</p>`;
+requestAnimationFrame(fitIfUnseen);
+</script>
+<script src="review.js"></script>
+</body>
+</html>
