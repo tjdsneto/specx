@@ -724,7 +724,7 @@ def scan(checked: dict) -> tuple[dict, dict]:
 			if not dst or dst == src_pkg:
 				continue
 			key = (src_pkg, dst)
-			bucket = edge_bucket.setdefault(key, {"imports": 0, "outside": 0, "files": []})
+			bucket = edge_bucket.setdefault(key, {"imports": 0, "outside": 0, "known": 0, "files": []})
 			bucket["imports"] += 1
 			entry = {
 				"file": info["path"],
@@ -735,6 +735,10 @@ def scan(checked: dict) -> tuple[dict, dict]:
 			if reasons:
 				bucket["outside"] += 1
 				entry["why"] = [found.why for found in reasons]
+				entry["known_why"] = [found.why for found in reasons if found.known]
+				# An import is known only when every rule it breaks lists it: one new reason makes it new.
+				if all(found.known for found in reasons):
+					bucket["known"] += 1
 			bucket["files"].append(entry)
 		info["imports"] = clean_imports
 		files_out.append({k: v for k, v in info.items() if not k.startswith("_")})
@@ -789,7 +793,7 @@ def scan(checked: dict) -> tuple[dict, dict]:
 		)
 
 	edges = [
-		{"from": src, "to": dst, "imports": bucket["imports"], "outside": bucket["outside"], "files": bucket["files"]}
+		{"from": src, "to": dst, "imports": bucket["imports"], "outside": bucket["outside"], "known": bucket["known"], "files": bucket["files"]}
 		for (src, dst), bucket in sorted(edge_bucket.items())
 	]
 	files_out.sort(key=lambda f: f["path"])

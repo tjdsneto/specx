@@ -71,6 +71,31 @@ class ScanTests(SpecxCase):
         self.assertEqual([(row["file"], row["why"]) for row in flagged],
                          [("server/src/live.ts", "production file imports @my-app/shared/testing")])
 
+    def test_the_count_on_a_line_tells_a_known_import_from_a_new_one(self):
+        self.write("server.specx.md", '---\npackage: "@my-app/server"\nmay_import: ["@my-app/shared"]\n---\n')
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nknown: [web/src/index.ts]\n---\n')
+        self.write("server/src/page.ts", 'import { url } from "@my-app/web";\nexport const page = url;\n')
+        self.write("shared/src/old.ts", 'import { port } from "@my-app/server";\nexport const a = port;\n')
+        self.write("shared/src/new.ts", 'import { port } from "@my-app/server";\nexport const b = port;\n')
+        self.write("shared.specx.md", '---\npackage: "@my-app/shared"\nmay_import: []\nknown: [shared/src/old.ts]\n---\n')
+        edges = {(edge["from"], edge["to"]): edge for edge in self.scan()["edges"]}
+        counts = {key: (edge["imports"], edge["outside"], edge["known"]) for key, edge in edges.items()}
+        self.assertEqual(counts[("@my-app/web", "@my-app/server")], (1, 1, 1), "only known")
+        self.assertEqual(counts[("@my-app/server", "@my-app/web")], (1, 1, 0), "only new")
+        self.assertEqual(counts[("@my-app/shared", "@my-app/server")], (2, 2, 1), "one of each")
+        self.assertEqual(counts[("@my-app/server", "@my-app/shared")], (1, 0, 0), "inside the rules")
+        files = {row["file"]: row["known_why"] for row in edges[("@my-app/shared", "@my-app/server")]["files"]}
+        self.assertEqual([len(files["shared/src/old.ts"]), len(files["shared/src/new.ts"])], [1, 0])
+
+    def test_an_import_that_breaks_a_known_rule_and_a_new_one_is_new(self):
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nknown: [web/src/index.ts]\n---\n')
+        self.write("server.specx.md", '---\npackage: "@my-app/server"\n---\n')
+        self.write("server/src/index.ts.specx.md", "---\nonly_tests: true\n---\n")
+        edge = next(edge for edge in self.scan()["edges"] if (edge["from"], edge["to"]) == ("@my-app/web", "@my-app/server"))
+        self.assertEqual((edge["outside"], edge["known"]), (1, 0))
+        self.assertEqual(len(edge["files"][0]["why"]), 2)
+        self.assertEqual(len(edge["files"][0]["known_why"]), 1)
+
     def test_the_projects_own_image_is_not_a_dependency(self):
         images = [row["name"] for row in self.scan()["project"]["runtime"]]
         self.assertIn("Postgres", images)

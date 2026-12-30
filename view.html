@@ -15,6 +15,7 @@
 		--accent-soft: #e5f0ea;
 		--outside: #9a3412;
 		--outside-soft: #f8ebe3;
+		--known: #857a6c;
 		--edge: #9aab9f;
 		--shadow: 0 1px 0 rgba(28, 25, 21, 0.04);
 	}
@@ -187,6 +188,8 @@
 	.tl-row.on { background: #d7e6de; }
 	.tl-row.ignored .label, .tl-row.ignored .ficon { opacity: 0.45; }
 	.tl-row.hot .label { color: var(--outside); }
+	.tl-row .state { flex: none; margin-inline-start: auto; padding: 0 6px; font-size: 11px; line-height: 16px; }
+	.tl-row .label:has(+ .state) { padding-inline-end: 8px; }
 	.guide {
 		width: 16px;
 		align-self: stretch;
@@ -245,6 +248,8 @@
 	}
 	.row b { font-weight: 620; display: block; font-size: 12px; overflow-wrap: anywhere; }
 	.why { display: block; color: var(--outside); font-size: 12px; margin-top: 2px; }
+	.why.known { color: var(--ink); }
+	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.stage-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 	#viewport {
 		flex: 1;
@@ -261,6 +266,7 @@
 	#wires { position: absolute; overflow: visible; pointer-events: none; }
 	#wires path.edge { fill: none; stroke: var(--edge); pointer-events: stroke; cursor: pointer; }
 	#wires path.edge.hot { stroke: var(--outside); }
+	#wires path.edge.known { stroke: var(--known); stroke-dasharray: 6 4; }
 	#wires path.edge.on { stroke: var(--accent); }
 	#wires text.elabel { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 	.card {
@@ -282,6 +288,8 @@
 	.card span { color: var(--muted); font-size: 12px; }
 	.card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 	.card.hot { border-color: var(--outside); }
+	.card.known { border: 1px dashed var(--known); }
+	.card .state { display: block; width: fit-content; margin-top: 6px; padding: 0 6px; color: var(--ink); line-height: 18px; }
 	.hint {
 		position: absolute;
 		left: 12px;
@@ -826,7 +834,26 @@ const detail = document.getElementById("detail");
 const pkgById = Object.fromEntries(DATA.packages.map((p) => [p.id, p]));
 const fileByPath = Object.fromEntries(DATA.files.map((f) => [f.path, f]));
 const disagreements = [...DATA.outside, ...DATA.note_problems];
-const outsidePaths = new Set(disagreements.map((row) => row.file));
+/** How a set of disagreements stands: "broken" when one of them is new, "known" when every one is on a known list, "" when there are none. A problem in a note is never known. */
+function breakState(rows) {
+	if (!rows.length) return "";
+	return rows.every((row) => row.known) ? "known" : "broken";
+}
+const rowsByPath = {};
+for (const row of disagreements) (rowsByPath[row.file] ||= []).push(row);
+const pathState = Object.fromEntries(Object.entries(rowsByPath).map(([file, rows]) => [file, breakState(rows)]));
+
+/** A line is new when one of its imports is new. The scan counts an import as known only when every rule it breaks lists it. */
+function edgeState(edge) {
+	if (!edge.outside) return "";
+	return edge.outside > (edge.known || 0) ? "broken" : "known";
+}
+
+/** What marks a break on a card or in the tree: a word you can see for a known one, and for a new one a word only a screen reader says, so the look stays as it was. */
+function stateMark(state) {
+	if (state === "known") return `<span class="state known">${STATES.known}</span>`;
+	return state === "broken" ? `<span class="sr-only">${STATES.broken}</span>` : "";
+}
 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { saved = {}; }
@@ -909,7 +936,8 @@ function drawWires() {
 		const midY = (a.y + b.y) / 2;
 		const path = document.createElementNS(ns, "path");
 		path.setAttribute("d", `M ${a.x} ${a.y} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`);
-		path.setAttribute("class", "edge" + (edge.outside ? " hot" : ""));
+		const state = edgeState(edge);
+		path.setAttribute("class", "edge" + (state === "broken" ? " hot" : state === "known" ? " known" : ""));
 		path.setAttribute("stroke-width", String(Math.min(7, 1.2 + Math.log2(edge.imports + 1))));
 		const on = selected && selected.type === "edge" && selected.from === edge.from && selected.to === edge.to;
 		if (on) path.classList.add("on");
@@ -932,14 +960,14 @@ function renderMap() {
 	for (const pkg of DATA.packages) {
 		const pos = positions[pkg.id] || { x: 40, y: 40 };
 		positions[pkg.id] = pos;
-		const hot = DATA.outside.some((row) => row.from === pkg.id || row.to === pkg.id);
+		const state = breakState(DATA.outside.filter((row) => row.from === pkg.id || row.to === pkg.id));
 		const card = document.createElement("button");
 		card.type = "button";
-		card.className = "card" + (hot ? " hot" : "");
+		card.className = "card" + (state === "broken" ? " hot" : state === "known" ? " known" : "");
 		card.style.left = pos.x + "px";
 		card.style.top = pos.y + "px";
 		card.dataset.pkg = pkg.id;
-		card.innerHTML = `<strong>${esc(pkg.id)}</strong><span>${pkg.files} files${pkg.tests ? ` · ${pkg.tests} tests` : ""}</span>`;
+		card.innerHTML = `<strong>${esc(pkg.id)}</strong><span>${pkg.files} files${pkg.tests ? ` · ${pkg.tests} tests` : ""}</span>${stateMark(state)}`;
 		let drag = null;
 		card.addEventListener("pointerdown", (event) => {
 			event.stopPropagation();
@@ -1571,9 +1599,9 @@ function treeRow(kind, name, depth, opts) {
 		? `<span class="twist${opts.open ? " open" : ""}">${CHEVRON}</span>`
 		: `<span class="twist"></span>`;
 	const icon = kind === "dir" ? folderIcon(name, opts.open) : fileIcon(name);
-	const cls = ["tl-row", opts.hot ? "hot" : "", ignoredPaths.has(opts.path) ? "ignored" : ""].filter(Boolean).join(" ");
+	const cls = ["tl-row", opts.state === "broken" ? "hot" : "", ignoredPaths.has(opts.path) ? "ignored" : ""].filter(Boolean).join(" ");
 	const attr = kind === "dir" ? `data-dir="${esc(opts.path)}"` : `data-path="${esc(opts.path)}"`;
-	return `<button type="button" class="${cls}" ${attr} title="${esc(opts.path)}">${guides}${twist}<span class="ficon">${icon}</span><span class="label">${highlight(name, opts.query, opts.re)}</span></button>`;
+	return `<button type="button" class="${cls}" ${attr} title="${esc(opts.path)}">${guides}${twist}<span class="ficon">${icon}</span><span class="label">${highlight(name, opts.query, opts.re)}</span>${stateMark(opts.state)}</button>`;
 }
 
 function renderBranch(node, path, depth, query, re) {
@@ -1593,7 +1621,7 @@ function renderBranch(node, path, depth, query, re) {
 		const name = file.path.split("/").pop();
 		html += treeRow("file", name, depth, {
 			path: file.path,
-			hot: outsidePaths.has(file.path),
+			state: pathState[file.path] || "",
 			query,
 			re,
 		});
@@ -2306,11 +2334,11 @@ function showEdge(from, to) {
 	const edge = DATA.edges.find((item) => item.from === from && item.to === to);
 	detail.innerHTML = `
 		<h3>${esc(from)} → ${esc(to)}</h3>
-		<p class="role">${edge.imports} imports${edge.outside ? ` · ${edge.outside} outside the rules` : ""}</p>
+		<p class="role">${count(edge.imports, "import")}${edge.outside ? ` · ${edge.outside.toLocaleString()} outside the rules: ${(edge.outside - (edge.known || 0)).toLocaleString()} new, ${(edge.known || 0).toLocaleString()} known` : ""}</p>
 		<ul class="plain">${edge.files.map((file) => `
 			<li><button type="button" data-file="${esc(file.file)}">${esc(file.file)}</button>
 			<span class="muted">${esc(file.names.join(", ") || file.specifier)}${file.test ? " · test" : ""}</span>
-			${(file.why || []).map((why) => `<span class="why">${esc(why)}</span>`).join("")}</li>
+			${(file.why || []).map((why) => (file.known_why || []).includes(why) ? `<span class="why known">Known: ${esc(why)}</span>` : `<span class="why">${esc(why)}</span>`).join("")}</li>
 		`).join("")}</ul>
 	`;
 	wireDetail();
@@ -2433,7 +2461,7 @@ setupSearch();
 setupPages();
 setupRules();
 setupEditor();
-detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports. Rust is an import outside the rules.</p>`;
+detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports, with the number of imports on it. A grey line keeps every rule. A rust line or card has an import that breaks a rule and is not on a known list. A dashed line, and a dashed card marked ${STATES.known}, break rules only in places the notes list under known.</p>`;
 requestAnimationFrame(fitIfUnseen);
 </script>
 <script src="review.js"></script>
