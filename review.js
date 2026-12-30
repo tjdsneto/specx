@@ -260,6 +260,7 @@
 			}
 			if (data.notice) {
 				diff.textContent = data.notice;
+				updateShown();
 				return;
 			}
 			const grid = element("div", null, "review-grid");
@@ -292,6 +293,7 @@
 			diff.replaceChildren(grid);
 			lineTools.hidden = false;
 			describeLineRange();
+			updateShown();
 		} catch (error) {
 			if (request === fileRequest) diff.textContent = error.message;
 		}
@@ -347,7 +349,9 @@
 				watchMessage("Live changes · checked every 3 seconds while Review is visible");
 				return true;
 			} catch (error) {
-				if (watchRequest === request) watchMessage(`Could not check for changes. Retrying… ${error.message}`);
+				if (watchRequest === request && error.name !== "AbortError") {
+					watchMessage(`Could not check for changes. Retrying… ${error.message}`);
+				}
 				return false;
 			} finally {
 				if (watchRequest === request) {
