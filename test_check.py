@@ -1,12 +1,13 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
 
 from notes import read_note
-from test_scan import SpecxCase, private_names
+from test_scan import HERE, SpecxCase, private_names
 
 SERVER = 'import { port } from "@my-app/server";\n'
 
@@ -37,7 +38,20 @@ class CheckCase(SpecxCase):
     def assertAgrees(self):
         code, _, output = self.check()
         self.assertEqual(code, 0, output)
-        self.assertRegex(output, r"^/.* TypeScript files\. Everything agrees\.\n$")
+        self.assertRegex(output, r"^/.* source files\. Everything agrees\.\n$")
+
+    def result(self, *args):
+        """What --json - prints, and the exit code next to it."""
+        run = subprocess.run([str(self.specx / "specx"), "check", *map(str, args or [self.app]), "--json", "-"], capture_output=True, text=True, timeout=30)
+        self.assertNotIn("Traceback", run.stderr)
+        checked = json.loads(run.stdout)
+        self.assertEqual(checked["ends_with"], run.returncode)
+        return checked
+
+    def commit(self):
+        run = ["git", "-C", str(self.app), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run([*run, "add", "-A"], check=True)
+        subprocess.run([*run, "commit", "-qm", "x"], check=True)
 
     def assertNotChecked(self, *lines, code=0):
         """What it lists as not checked, and that it does not say that everything agrees."""
@@ -58,7 +72,7 @@ class RuleTests(CheckCase):
     def test_it_says_what_it_checked_and_ends_with_0(self):
         code, _, output = self.check()
         self.assertEqual(code, 0, output)
-        self.assertIn("3 notes, 3 rules, 3 TypeScript files. Everything agrees.", output)
+        self.assertIn("3 notes, 3 rules, 3 source files. Everything agrees.", output)
 
     def test_every_way_to_import_another_package_follows_the_rule(self):
         for text, line in (
@@ -218,6 +232,14 @@ import {
         self.write("web/src/other.ts", 'import "../kit/src/index.js";\n')
         self.assertDisagrees("web/src/other.ts:1: imports ../kit/src/index.js, in @my-app/kit. web.specx.md:3 allows only @my-app/shared")
 
+    def test_a_part_of_a_package_gets_rules_of_its_own_from_a_note_with_a_package(self):
+        self.write("web/src/jobs/night.ts", 'import "../index.js";\nimport "@my-app/shared";\n')
+        self.write("web/src/other.ts", 'import "./jobs/night.js";\n')
+        self.assertAgrees()
+        self.write("web/src/jobs.specx.md", '---\npackage: "@my-app/jobs"\nmay_import: ["@my-app/shared"]\n---\nWhat runs at night.\n')
+        self.assertDisagrees("web/src/jobs/night.ts:1: imports ../index.js, in @my-app/web. web/src/jobs.specx.md:3 allows only @my-app/shared",
+                             "web/src/other.ts:1: imports ./jobs/night.js, in @my-app/jobs. web.specx.md:3 allows only @my-app/shared")
+
     def test_only_a_test_imports_a_file_marked_only_tests(self):
         self.write("shared/package.json", json.dumps({"name": "@my-app/shared", "exports": {
             ".": "./dist/index.js", "./testing": {"types": "./dist/index.d.ts", "default": "./dist/fakes.js"}}}))
@@ -267,6 +289,314 @@ import {
                 (self.app / f"web/src/{file}.specx.md").unlink()
 
 
+class TypesTests(CheckCase):
+    """may_import_types: packages that a file may import for their types only."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nmay_import_types: ["@my-app/server"]\n---\nThe web.\n')
+
+    def test_an_import_of_types_is_allowed(self):
+        self.write("web/src/other.ts", """import type { Port } from "@my-app/server";
+import type{Port as A} from "@my-app/server";
+import type * as all from "@my-app/server";
+import type
+    server from "@my-app/server";
+import /* only */ type { B } from "../../server/src/index.js";
+import type from from "@my-app/server";
+import type C = require("@my-app/server");
+export type { Port } from "@my-app/server";
+export type * from "@my-app/server";
+""")
+        self.assertAgrees()
+
+    def test_any_other_import_says_how_to_write_it(self):
+        for text, word in (
+            (SERVER, "import"),
+            ('import { type Port } from "@my-app/server";\n', "import"),
+            ('import type, { port } from "@my-app/server";\n', "import"),
+            ('import type , { port } from "@my-app/server";\n', "import"),
+            ('import type from "@my-app/server";\n', "import"),
+            ('import type = require("@my-app/server");\n', "import"),
+            ('import "@my-app/server";\n', "import"),
+            ('const a = await import("@my-app/server");\n', "import"),
+            ('export { type Port } from "@my-app/server";\n', "export"),
+            ('export * as type from "@my-app/server";\n', "export"),
+        ):
+            with self.subTest(text):
+                self.write("web/src/other.ts", text)
+                self.assertDisagrees(f'web/src/other.ts:1: imports @my-app/server. web.specx.md:4 allows only its types: write "{word} type"')
+
+    def test_a_package_on_neither_list(self):
+        self.write("jobs.specx.md", "---\npackage: jobs\n---\n")
+        self.write("jobs/index.ts", "export const a = 1;\n")
+        self.write("web/src/other.ts", 'import type { a } from "jobs";\n')
+        self.assertDisagrees("web/src/other.ts:1: imports jobs. web.specx.md:3 allows only @my-app/shared, and types from @my-app/server")
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: []\nmay_import_types: ["@my-app/server"]\n---\n')
+        self.write("web/src/index.ts", "")
+        self.assertDisagrees("web/src/other.ts:1: imports jobs. web.specx.md:3 allows only types from @my-app/server")
+
+    def test_the_nearest_note_decides_for_types_too(self):
+        self.write("web/src/admin/page.ts", 'import type { Port } from "@my-app/server";\n')
+        self.write("web/src/admin.specx.md", '---\nmay_import: ["@my-app/shared"]\n---\n')
+        self.assertDisagrees("web/src/admin/page.ts:1: imports @my-app/server. web/src/admin.specx.md:2 allows only @my-app/shared")
+
+    def test_written_wrong_or_in_the_wrong_note(self):
+        self.write("web/src/other.ts", 'import type { Port } from "@my-app/server";\n')
+        self.write("web/src.specx.md", '---\nmay_import_types: ["@my-app/server"]\n---\n')
+        self.assertDisagrees("web/src.specx.md:2: sets may_import_types without may_import, the list it adds to")
+        (self.app / "web/src.specx.md").unlink()
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nmay_import_types:\n  - "@my-app/server"\n  - "@my-app/gone"\n  - "@my-app/shared"\n---\n')
+        self.assertDisagrees("web.specx.md:6: allows @my-app/gone, which no note declares as a package",
+                             "web.specx.md:7: allows only the types of @my-app/shared, but may_import allows all of it")
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: @my-app/shared\nmay_import_types: ["@my-app/server"]\n---\n')
+        self.assertDisagrees('web.specx.md:3: may_import has to be a list, such as [a, b] or one "- item" per line, not: @my-app/shared')
+
+
+class KnownTests(CheckCase):
+    """known: the files that break the rule today. The list can only get shorter."""
+
+    WHY = "imports @my-app/server. web.specx.md:3 allows only @my-app/shared"
+
+    def setUp(self):
+        super().setUp()
+        self.write("web/src/old.ts", "export const a = 1;\n" + SERVER)
+        self.known("web/src/old.ts")
+
+    def known(self, *files):
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nknown:\n' + "".join(f"  - {file}\n" for file in files) + "---\nThe web.\n")
+
+    def test_a_known_file_does_not_fail_the_check_and_is_still_said(self):
+        code, rows, output = self.check()
+        self.assertEqual((code, rows), (0, [f"web/src/old.ts:2: known: {self.WHY}"]), output)
+        self.assertIn("4 source files. No disagreement; 1 import known to break a rule.", output)
+
+    def test_a_new_file_that_breaks_the_rule_fails(self):
+        self.write("web/src/new.ts", SERVER)
+        self.assertDisagrees(f"web/src/old.ts:2: known: {self.WHY}", f"web/src/new.ts:1: {self.WHY}")
+        self.assertIn("1 disagreement; 1 import known to break a rule.", self.check()[2])
+
+    def test_another_rule_does_not_know_the_file(self):
+        self.write("server/src/index.ts.specx.md", "---\nonly_tests: true\n---\n")
+        self.assertDisagrees(f"web/src/old.ts:2: known: {self.WHY}",
+                             "web/src/old.ts:2: imports @my-app/server, which only a test may import (server/src/index.ts.specx.md:2)")
+
+    def test_types_only_can_be_known(self):
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nmay_import_types: ["@my-app/server"]\nknown: [./web/src/old.ts]\n---\n')
+        self.assertEqual(self.check()[:2], (0, ['web/src/old.ts:2: known: imports @my-app/server. web.specx.md:4 allows only its types: write "import type"']))
+        self.write("web/src/old.ts", 'import type { port } from "@my-app/server";\n')
+        self.assertDisagrees("web.specx.md:5: known lists ./web/src/old.ts, where nothing breaks this rule any more. Take it off the list")
+
+    def test_a_file_with_no_reason_to_be_on_the_list(self):
+        self.write("web/src/admin/page.ts", SERVER)
+        self.write("web/src/admin.specx.md", '---\nmay_import: ["@my-app/server"]\n---\n')
+        self.write("web/src/page.vue", SERVER)
+        self.write("tool.ts", SERVER)
+        self.known("web/src/index.ts", "web/src/old.ts", "web/src/gone.ts", "web/src", "web/src/admin/page.ts", "tool.ts", "web/src/page.vue")
+        self.assertDisagrees(
+            f"web/src/old.ts:2: known: {self.WHY}",
+            "web.specx.md:5: known lists web/src/index.ts, where nothing breaks this rule any more. Take it off the list",
+            "web.specx.md:7: known lists web/src/gone.ts, which is not in the project: it moved, was removed, or git ignores it",
+            "web.specx.md:8: known lists web/src, which is a folder. It takes files",
+            "web.specx.md:9: known lists web/src/admin/page.ts, but web/src/admin.specx.md decides for it",
+            "web.specx.md:10: known lists tool.ts, but this note does not decide for it",
+            "web.specx.md:11: known lists web/src/page.vue, which Specx does not open")
+
+    def test_a_file_that_could_not_be_read_is_not_called_fixed(self):
+        self.write("web/src/deep/a.ts", SERVER)
+        self.known("web/src/old.ts", "web/src/deep/a.ts")
+        self.lock("web/src/deep")
+        self.lock("web/src/old.ts")
+        self.assertEqual(self.check()[:2], (2, [f"web/src/{name}:1: could not be read, so it was not checked" for name in ("deep", "old.ts")]))
+
+    def test_a_package_json_that_could_not_be_read_fixes_nothing(self):
+        # Without it the import cannot be followed, so the break is out of sight and not gone.
+        self.write("server/package.json", '{"name": "old-server"}')
+        self.write("web/src/old.ts", 'import "old-server";\n')
+        self.assertEqual(self.check()[0], 0)
+        self.write("server/package.json", '{"name": ')
+        self.assertEqual(self.check()[:2], (2, ["server/package.json:1: could not be read, so it was not checked"]))
+
+    def test_written_wrong_or_in_the_wrong_note(self):
+        self.write("web/src.specx.md", "---\nknown: [web/src/old.ts]\n---\n")
+        self.assertDisagrees(f"web/src/old.ts:2: known: {self.WHY}", "web/src.specx.md:2: sets known without may_import, the rule that its files break")
+        (self.app / "web/src.specx.md").unlink()
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nknown: web/src/old.ts\n---\n')
+        self.assertDisagrees('web.specx.md:4: known has to be a list, such as [a, b] or one "- item" per line, not: web/src/old.ts', f"web/src/old.ts:2: {self.WHY}")
+
+
+class CircleTests(CheckCase):
+    """circles: files that import each other, by what runs when a file loads."""
+
+    AB = "web/src/a.ts:1: {}is in a circle of imports: web/src/a.ts -> web/src/b.ts -> web/src/a.ts (specx.md:2)"
+
+    def setUp(self):
+        super().setUp()
+        self.ask("fail")
+
+    def ask(self, how):
+        self.write("specx.md", f"---\ncircles: {how}\n---\n")
+
+    def files(self, **files):
+        for name, text in files.items():
+            self.write(f"web/src/{name}.ts", text)
+
+    def test_fail_fails_and_warn_only_says_it(self):
+        self.files(a='import "./b.js";\n', b='export * from "./a.js";\n')
+        self.assertDisagrees(self.AB.format(""))
+        self.ask("warn")
+        code, rows, output = self.check()
+        self.assertEqual((code, rows), (0, [self.AB.format("warning: ")]), output)
+        self.assertIn("5 source files. No disagreement; 1 warning.", output)
+        self.write("web/src/other.ts", SERVER)
+        self.assertDisagrees(self.AB.format("warning: "), "web/src/other.ts:1: imports @my-app/server. web.specx.md:3 allows only @my-app/shared")
+
+    def test_a_project_that_does_not_ask_hears_nothing(self):
+        self.files(a='import "./b.js";\n', b='import "./a.js";\n')
+        (self.app / "specx.md").unlink()
+        self.assertAgrees()
+
+    def test_only_what_runs_when_the_file_loads(self):
+        for back in (
+            'import type { A } from "./a.js";\n',
+            'export type { A } from "./a.js";\n',
+            'import type A = require("./a.js");\n',
+            'export const load = () => import("./a.js");\n',
+            'const a = await import("./a.js");\n',
+            'export function load() { return require("./a.js"); }\n',
+            'export function load(name: string): string { if (name) { return require("./a.js"); } }\n',
+            'export const load = () => require("./a.js");\n',
+            'export const load = () => ({ a: require("./a.js") });\n',
+            'export const tools = { load() { return require("./a.js"); } };\n',
+        ):
+            with self.subTest(back):
+                self.files(a='import "./b.js";\n', b=back)
+                self.assertAgrees()
+        for back in (
+            'import { type A } from "./a.js";\n',
+            'import a = require("./a.js");\n',
+            'const a = require("./a.js");\n',
+            'export const tools = { a: require("./a.js") };\n',
+            'if (process.env.A) { require("./a.js"); }\n',
+            'export const start = (a) => { a(); };\nconst a = require("./a.js");\n',
+            'export const open = "() => {";\nconst a = require("./a.js");\n',
+        ):
+            with self.subTest(back):
+                self.files(a='import "./b.js";\n', b=back)
+                self.assertDisagrees(self.AB.format(""))
+
+    def test_nothing_runs_in_a_file_that_only_declares_types(self):
+        self.write("web/src/a.d.ts", 'import { B } from "./b.js";\n')
+        self.write("web/src/b.ts", 'import { A } from "./a.js";\n')
+        self.assertAgrees()
+
+    def test_through_packages_and_from_a_file_to_itself(self):
+        self.write("server.specx.md", '---\npackage: "@my-app/server"\n---\n')
+        self.write("shared.specx.md", '---\npackage: "@my-app/shared"\n---\n')
+        self.write("shared/src/index.ts", '\nimport "@my-app/server";\n')
+        self.files(own='import "./own.js";\n')
+        self.assertDisagrees(
+            "server/src/index.ts:1: is in a circle of imports: server/src/index.ts -> shared/src/index.ts -> server/src/index.ts (specx.md:2)",
+            "web/src/own.ts:1: is in a circle of imports: web/src/own.ts -> web/src/own.ts (specx.md:2)")
+
+    def test_each_group_is_one_line_with_its_shortest_circle(self):
+        self.files(a='import "./b.js";\n', b='import "./c.js";\n', c='import "./d.js";\nimport "./a.js";\n', d='import "./c.js";\n',
+                   x='import "./y.js";\nimport "./a.js";\n', y='import "./z.js";\n', z='import "./x.js";\n')
+        rows = ("web/src/c.ts:1: is in a circle of imports: web/src/c.ts -> web/src/d.ts -> web/src/c.ts (specx.md:2). It is the shortest one among 4 files that all lead to each other",
+                "web/src/x.ts:1: is in a circle of imports: web/src/x.ts -> web/src/y.ts -> web/src/z.ts -> web/src/x.ts (specx.md:2)")
+        for _ in range(3):
+            self.assertDisagrees(*rows)
+
+    def test_a_long_chain_of_imports(self):
+        for i in range(1500):
+            self.write(f"web/src/n{i:04}.ts", f'import "./n{(i + 1) % 1500:04}.js";\n')
+        code, rows, output = self.check()
+        self.assertEqual((code, len(rows)), (1, 1), output[-500:])
+        self.assertEqual(rows[0].count(" -> "), 1500)
+
+    def test_an_import_it_cannot_follow_may_close_a_circle(self):
+        self.write("shared/src/other.ts", 'import "@/web";\nimport type { A } from "@/types";\n')
+        self.write("shared.specx.md", '---\npackage: "@my-app/shared"\n---\n')
+        self.assertNotChecked("@/web in shared/src/other.ts:1")
+
+    def test_written_wrong_or_in_the_wrong_note(self):
+        self.files(a='import "./b.js";\n', b='import "./a.js";\n')
+        for value in ("yes", "true", "[warn]", "Warn"):
+            with self.subTest(value):
+                self.ask(value)
+                self.assertDisagrees(f"specx.md:2: circles has to be warn or fail, not: {value}")
+        (self.app / "specx.md").unlink()
+        self.write("web/src.specx.md", "---\ncircles: fail\n---\n")
+        self.assertDisagrees("web/src.specx.md:2: cannot set circles. Only specx.md at the top can")
+
+
+class JavaScriptTests(CheckCase):
+    ENDINGS = ("js", "jsx", "mjs", "cjs", "mts", "cts")
+
+    def test_every_ending_is_read(self):
+        for end in self.ENDINGS:
+            self.write(f"web/src/other.{end}", 'const { port } = require("@my-app/server");\n')
+        self.assertDisagrees(*(f"web/src/other.{end}:1: imports @my-app/server. web.specx.md:3 allows only @my-app/shared" for end in sorted(self.ENDINGS)))
+        self.assertIn(" 9 source files. 6 disagreements.", self.check()[2])
+
+    def test_a_test_is_known_by_its_name(self):
+        self.write("web/src/fake.js", "")
+        self.write("web/src/fake.js.specx.md", "---\nonly_tests: true\n---\n")
+        for end in ("ts", "tsx", *self.ENDINGS):
+            self.write(f"web/src/a.test.{end}", 'import "./fake.js";\n')
+            self.write(f"web/src/a.spec.{end}", 'import "./fake.js";\n')
+        self.assertAgrees()
+        for name in ("latest.js", "test.js", "a.test.data.js"):
+            self.write(f"web/src/{name}", 'import "./fake.js";\n')
+        self.assertDisagrees(*(f"web/src/{name}:1: imports ./fake.js, which only a test may import (web/src/fake.js.specx.md:2)" for name in ("a.test.data.js", "latest.js", "test.js")))
+
+    def test_the_file_that_runs_comes_before_the_one_that_says_its_types(self):
+        self.write("specx.md", "---\ncircles: fail\n---\n")
+        for name, other in (("a", "b"), ("b", "a")):
+            self.write(f"web/src/{name}.js", f'import "./{other}.js";\n')
+            self.write(f"web/src/{name}.d.ts", "")
+        self.assertDisagrees("web/src/a.js:1: is in a circle of imports: web/src/a.js -> web/src/b.js -> web/src/a.js (specx.md:2)")
+        self.write("web/src/a.js", "")
+        for note in ("a.js", "a.d.ts"):
+            with self.subTest(note):
+                self.write(f"web/src/{note}.specx.md", "---\nonly_tests: true\n---\n")
+                self.assertDisagrees(f"web/src/b.js:1: imports ./a.js, which only a test may import (web/src/{note}.specx.md:2)")
+                (self.app / f"web/src/{note}.specx.md").unlink()
+
+    def test_a_package_whose_file_is_at_its_top(self):
+        for manifest in ('{"name": "@my-app/kit"}', '{"name": "@my-app/kit", "main": "index.js"}', '{"name": "@my-app/kit", "main": "index.js", "types": "index.d.ts"}'):
+            with self.subTest(manifest):
+                self.write("kit/package.json", manifest)
+                self.write("kit/index.js", "")
+                self.write("kit/index.d.ts", "")
+                self.write("kit/index.js.specx.md", "---\nonly_tests: true\n---\n")
+                self.write("server/src/live.js", 'import "@my-app/kit";\n')
+                self.write("server.specx.md", '---\npackage: "@my-app/server"\n---\n')
+                self.assertDisagrees("server/src/live.js:1: imports @my-app/kit, which only a test may import (kit/index.js.specx.md:2)")
+
+    def test_specx_has_no_rule_of_its_own(self):
+        """A project with names of its own: nothing is wrong until it writes a rule, and then only what breaks that rule."""
+        for note in self.app.glob("*.specx.md"):
+            note.unlink()
+        for name in ("shared", "server", "web"):
+            shutil.rmtree(self.app / name)
+        self.write("package.json", '{"name": "garden", "dependencies": {"express": "5"}}')
+        for name in ("roots", "leaves", "core", "app", "scripts"):
+            self.write(f"{name}/package.json", json.dumps({"name": name}))
+            self.write(f"{name}.specx.md", f"---\npackage: {name}\n---\n")
+            self.write(f"{name}/index.mjs", 'import "express";\n')
+        self.write("roots/up.js", 'const leaves = require("leaves");\nconst app = require("app");\n')
+        self.write("core/up.mjs", 'import "app";\nimport "../scripts/index.mjs";\n')
+        self.write("leaves/round.mjs", 'import "./about.mjs";\n')
+        self.write("leaves/about.mjs", 'import "./round.mjs";\n')
+        self.assertAgrees()
+        checked = self.result()
+        self.assertEqual((checked["rules"], checked["problems"]), ([], []))
+        self.write("roots.specx.md", "---\npackage: roots\nmay_import: [app]\n---\n")
+        self.assertDisagrees("roots/up.js:1: imports leaves. roots.specx.md:3 allows only app")
+        self.assertEqual([row["id"] for row in self.result()["rules"]], ["roots.specx.md#may_import"])
+
+
 class NotCheckedTests(CheckCase):
     """What Specx cannot follow is said. It never passes as checked."""
 
@@ -297,20 +627,22 @@ class NotCheckedTests(CheckCase):
         self.assertEqual((code, len(rows)), (1, 1), output)
         self.assertIn("1 disagreement; 1 import could not be checked.", output)
 
-    def test_javascript_is_counted_not_opened(self):
-        for name in ("a.js", "b.js", "c.jsx", "d.mjs", "e.cjs", "f.mts", "g.cts"):
+    def test_another_language_is_counted_not_opened(self):
+        for name in ("a.py", "b.py", "C.PY", "page.vue", "kit.svelte", "run.sh"):
             self.write(f"web/src/{name}", SERVER)
-        self.write("old/copy.js", "")
-        self.write("node_modules/kit/index.js", "")
+        for name in ("style.css", "page.html", "data.json", "read.md", "LICENSE"):
+            self.write(f"web/{name}", "")
+        self.write("old/copy.py", "")
+        self.write("node_modules/kit/index.py", "")
         self.write("specx.md", "---\ngenerated: [old]\n---\n")
         self.assertNotChecked()
-        self.assertIn("No disagreement; 7 other source files not opened, because Specx reads only .ts and .tsx (2 .js, ", self.check()[2])
+        self.assertIn("No disagreement; 6 other source files not opened, because Specx reads only TypeScript and JavaScript (3 .py, ", self.check()[2])
 
     def test_no_file_read_is_not_a_pass(self):
         for name in ("shared", "server", "web"):
-            (self.app / name / "src/index.ts").rename(self.app / name / "src/index.js")
+            (self.app / name / "src/index.ts").rename(self.app / name / "src/index.py")
         self.assertNotChecked(code=2)
-        self.assertIn("0 TypeScript files. No code was checked, because no .ts or .tsx file was read; 3 other source files not opened", self.check()[2])
+        self.assertIn("0 source files. No code was checked, because no TypeScript or JavaScript file was read; 3 other source files not opened", self.check()[2])
 
     def test_a_folder_that_cannot_be_opened_is_not_gone(self):
         self.write("web/src/deep/a.ts", "export const a = 1;\n")
@@ -505,6 +837,125 @@ class CommandTests(CheckCase):
         self.assertIn("Copy specx.example.json", result.stderr)
 
 
+class ResultTests(CheckCase):
+    """The file that any tool can read: how each rule stands."""
+
+    def one_of_each(self):
+        self.write("specx.md", "---\ncircles: warn\n---\n")
+        self.write("shared/src/a.ts", 'import "./b.js";\n')
+        self.write("shared/src/b.ts", 'import "./a.js";\n')
+        self.write("server/src/old.ts", 'import "@my-app/web";\n')
+        self.write("server.specx.md", '---\npackage: "@my-app/server"\nmay_import: ["@my-app/shared"]\nknown: [server/src/old.ts]\n---\n')
+        self.write("web/src/other.ts", SERVER + 'import "@/kit";\nimport "@/kit/b";\n')
+        self.write("web/tool.py", "")
+
+    def test_a_row_for_each_rule_with_its_state(self):
+        self.one_of_each()
+        checked = self.result()
+        self.assertEqual([(row["id"], row["about"], row["kind"], row["says"], row["note"], row["line"], row["state"]) for row in checked["rules"]], [
+            ("specx.md#circles", ".", "circles", "files should not import each other in a circle", "specx.md", 2, "warns"),
+            ("server.specx.md#may_import", "server", "may_import", "may import only @my-app/shared", "server.specx.md", 3, "known"),
+            ("shared.specx.md#may_import", "shared", "may_import", "may import no other package", "shared.specx.md", 3, "holds"),
+            ("web.specx.md#may_import", "web", "may_import", "may import only @my-app/shared", "web.specx.md", 3, "broken"),
+        ])
+        circle, server, shared, web = checked["rules"]
+        self.assertEqual(circle["warnings"], [{"file": "shared/src/a.ts", "line": 1, "why": "is in a circle of imports: shared/src/a.ts -> shared/src/b.ts -> shared/src/a.ts (specx.md:2)"}])
+        self.assertEqual(server["known"], [{"file": "server/src/old.ts", "line": 1, "why": "imports @my-app/web. server.specx.md:3 allows only @my-app/shared"}])
+        self.assertEqual(web["broken"], [{"file": "web/src/other.ts", "line": 1, "why": "imports @my-app/server. web.specx.md:3 allows only @my-app/shared"}])
+        self.assertEqual([row["not_followed"] for row in checked["rules"]], [2, 0, 0, 2])
+        self.assertEqual([row["files"] for row in checked["rules"]], [7, 2, 3, 2])
+        for row in checked["rules"]:
+            self.assertEqual(row["by"], "specx")
+            self.assertEqual(sum(len(row[key]) for key in ("broken", "known", "warnings")), 0 if row["state"] == "holds" else 1)
+        self.assertEqual(checked["left_out"], {"unread": [], "not_followed": [{"name": "@/kit", "file": "web/src/other.ts", "line": 2, "times": 2}], "not_opened": {".py": 1}})
+        self.assertEqual((checked["specx"], checked["project"], checked["problems"], checked["counts"]), (1, "my-app", [], {"notes": 4, "rules": 4, "files": 7}))
+        self.assertRegex(checked["checked_at"], r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_the_words_of_each_rule(self):
+        self.write("specx.md", "---\ncircles: fail\n---\n")
+        self.write("server/src/index.ts.specx.md", "---\nonly_tests: true\n---\n")
+        self.write("web/src.specx.md", '---\nmay_import: ["@my-app/shared"]\nmay_import_types: ["@my-app/server"]\n---\n')
+        self.write("web/src/admin.specx.md", '---\nmay_import: []\nmay_import_types: ["@my-app/server"]\n---\n')
+        self.write("web/src/admin/a.ts", "")
+        says = {row["id"]: row["says"] for row in self.result()["rules"]}
+        self.assertEqual(says["specx.md#circles"], "files may not import each other in a circle")
+        self.assertEqual(says["server/src/index.ts.specx.md#only_tests"], "only a test may import it")
+        self.assertEqual(says["web/src.specx.md#may_import"], "may import only @my-app/shared, and types from @my-app/server")
+        self.assertEqual(says["web/src/admin.specx.md#may_import"], "may import only types from @my-app/server")
+
+    def test_the_file_and_the_printed_text_name_the_same_places(self):
+        self.one_of_each()
+        self.write("server/src/index.ts.specx.md", "---\nonly_tests: true\ncolour: red\n---\n")
+        file = self.app.parent / "out.json"
+        plain = self.check()
+        self.assertEqual(self.check(self.app, "--json", file), plain)
+        self.assertEqual(plain[0], 1)
+        checked = json.loads(file.read_text())
+        label = {"broken": "", "known": "known: ", "warnings": "warning: "}
+        rows = [(row, label[key]) for rule in checked["rules"] for key in label for row in rule[key]] + [(row, "") for row in checked["problems"]]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(sorted(f"{row['file']}:{row['line']}: {before}{row['why']}" for row, before in rows), sorted(plain[1]))
+        self.assertEqual({**self.result(), "checked_at": ""}, {**checked, "checked_at": ""})
+
+    def test_everything_agrees(self):
+        checked = self.result()
+        self.assertEqual((checked["ends_with"], {row["state"] for row in checked["rules"]}), (0, {"holds"}))
+
+    def test_the_commit_and_whether_the_folder_differs_from_it(self):
+        def commit_and_changed():
+            checked = self.result()
+            return checked["commit"], checked["changed"]
+        self.assertEqual(commit_and_changed(), (None, True))
+        self.commit()
+        head = subprocess.run(["git", "-C", str(self.app), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout
+        commit, changed = commit_and_changed()
+        self.assertTrue(len(commit) >= 7 and head.startswith(commit), commit)
+        self.assertIs(changed, False)
+        subprocess.run(["git", "-C", str(self.app), "config", "status.showUntrackedFiles", "no"], check=True)
+        self.write("web/src/other.ts", "")
+        self.assertEqual(commit_and_changed(), (commit, True))
+
+    def test_a_check_that_could_not_be_made_does_not_leave_the_old_answer(self):
+        file = self.app.parent / "out.json"
+        plain = self.app.parent / "plain"
+        plain.mkdir()
+        self.check(self.app, "--json", file)
+        self.assertEqual(json.loads(file.read_text())["ends_with"], 0)
+        for note in self.app.glob("*.specx.md"):
+            note.unlink()
+        for folder, why in ((self.app / "gone", "there is no folder"), (plain, "is not a git checkout"), (self.app, "has no notes to check")):
+            with self.subTest(why):
+                file.write_text("old")
+                code, _, output = self.check(folder, "--json", file)
+                checked = json.loads(file.read_text())
+                self.assertEqual((code, checked["ends_with"], checked["rules"], checked["counts"]["files"]), (2, 2, [], 0))
+                self.assertIn(why, checked["could_not_check"])
+                self.assertEqual(output, f"specx: {checked['could_not_check']}\n")
+                self.assertEqual(self.result(folder)["could_not_check"], checked["could_not_check"])
+        with (self.specx / "project.py").open("a") as code:
+            code.write("\nProject.check = None\n")
+        file.write_text("old")
+        subprocess.run([str(self.specx / "specx"), "check", str(self.app), "--json", str(file)], capture_output=True)
+        self.assertEqual(json.loads(file.read_text())["could_not_check"], "Specx stopped with an error")
+
+    def test_a_file_it_cannot_write_is_not_a_pass(self):
+        code, _, output = self.check(self.app, "--json", self.app.parent / "gone/out.json")
+        self.assertEqual(code, 2)
+        self.assertIn("Everything agrees", output)
+        self.assertRegex(output, r"specx: cannot write .*/gone/out\.json: No such file or directory")
+
+    def test_a_rule_that_compares_nothing_does_not_hold(self):
+        self.write("gone.specx.md", "---\nmay_import: []\n---\n")
+        self.assertEqual([row["about"] for row in self.result()["rules"]], ["server", "shared", "web"])
+        self.write("jobs/night.py", "")
+        self.write("jobs.specx.md", "---\nmay_import: []\n---\n")
+        self.assertEqual({row["about"]: row["files"] for row in self.result()["rules"]}, {"jobs": 0, "server": 1, "shared": 1, "web": 1})
+        for name in ("shared", "server", "web", "gone"):
+            (self.app / f"{name}.specx.md").unlink()
+        checked = self.result()
+        self.assertEqual((checked["rules"], [row["file"] for row in checked["problems"]]), ([], ["jobs.specx.md"]))
+
+
 class MapTests(CheckCase):
     """The map reads the same notes, so it gives the same answer."""
 
@@ -529,6 +980,58 @@ class MapTests(CheckCase):
         self.assertEqual(sorted(page), sorted(rows), output)
         self.assertEqual((code, len(rows)), (1, 4), output)
         self.assertNotIn("My App", [row["name"] for row in graph["project"]["runtime"]])
+
+    def test_the_scan_writes_the_same_result_as_the_check(self):
+        self.write("web/src/other.ts", SERVER)
+        self.write("web/src/old.ts", SERVER)
+        self.write("web.specx.md", '---\npackage: "@my-app/web"\nmay_import: ["@my-app/shared"]\nknown: [web/src/old.ts, web/src/index.ts]\n---\n')
+        self.write("specx.md", "---\ncircles: warn\n---\n")
+        self.write(".gitignore", "scratch/\n")
+        self.write("scratch/closed.ts", "")
+        self.lock("scratch/closed.ts")
+        graph = self.scan()
+        written = json.loads((self.specx / "check.json").read_text())
+        self.assertEqual({**written, "checked_at": ""}, {**self.result(), "checked_at": ""})
+        self.assertEqual(graph["note_problems"], written["problems"])
+        self.assertEqual(len(written["problems"]), 1)
+        self.assertEqual(sorted((row["file"], row["known"]) for row in graph["outside"]), [("web/src/old.ts", True), ("web/src/other.ts", False)])
+        self.assertIn("outside-rule edges 2 (1 known)", self.run_specx().stdout)
+
+    def test_the_result_has_the_rules_of_the_settings_when_no_note_has_one(self):
+        for name in ("shared", "server", "web"):
+            (self.app / f"{name}.specx.md").unlink()
+        self.config = {**json.loads((HERE / "specx.example.json").read_text()), "repo": str(self.app)}
+        self.write("shared/src/testing.ts", "")
+        self.write("web/src/other.ts", SERVER + 'import "@my-app/shared/testing";\n')
+        graph = self.scan()
+        checked = json.loads((self.specx / "check.json").read_text())
+        self.assertEqual([(row["id"], row["says"], row["state"]) for row in checked["rules"]], [
+            ("specx.local.json#may_import @my-app/shared", "may import no other package", "holds"),
+            ("specx.local.json#may_import @my-app/server", "may import only @my-app/shared", "holds"),
+            ("specx.local.json#may_import @my-app/web", "may import only @my-app/shared", "broken"),
+            ("specx.local.json#only_tests @my-app/shared/testing", "only a test may import it", "broken"),
+        ])
+        places = [row for rule in checked["rules"] for row in rule["broken"]]
+        self.assertEqual(sorted((row["file"], row["line"], row["why"]) for row in places), sorted((row["file"], row["line"], row["why"]) for row in graph["outside"]))
+        self.assertEqual((len(places), checked["ends_with"]), (2, 1))
+
+    def test_javascript_is_on_the_map(self):
+        self.write("web/src/page.jsx", 'import { port } from "@my-app/server";\nexport function Page() {\n\treturn port;\n}\n')
+        self.write("web/src/page.spec.mjs", 'import { Page } from "./page.jsx";\n')
+        self.write("server/src/schema.js", 'export const tasks = pgTable("tasks", {\n\tname: text(),\n});\n')
+        self.write(".gitignore", "build/\n")
+        self.write("web/build/bundle.js", SERVER)
+        self.write("web/build/types.ts", SERVER)
+        graph = self.scan()
+        files = {file["path"]: file for file in graph["files"]}
+        self.assertEqual([symbol["name"] for symbol in files["web/src/page.jsx"]["symbols"]], ["Page"])
+        self.assertEqual(files["web/src/page.jsx"]["imported_by"], ["web/src/page.spec.mjs"])
+        self.assertTrue(files["web/src/page.spec.mjs"]["test"])
+        self.assertEqual([row["file"] for row in graph["outside"]], ["web/src/page.jsx"])
+        self.assertEqual([table["sql"] for table in graph["tables"]], ["tasks"])
+        # What git ignores is listed, and JavaScript there is not opened as source: it is built or downloaded.
+        self.assertIn("web/build/bundle.js", graph["tree"])
+        self.assertEqual([path for path in files if "build" in path], ["web/build/types.ts"])
 
     def test_the_map_and_the_check_read_a_file_the_same_way(self):
         self.write("web/src/closed.ts", SERVER)

@@ -5,6 +5,7 @@
 /graph.json
 /sources.json
 /index.html
+/check.json
 
 __pycache__/
 .DS_Store

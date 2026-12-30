@@ -1,6 +1,8 @@
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import patch
 
@@ -135,6 +137,43 @@ export const owners = pgTable("owners", {
             left, right = serve.pull_request("https://github.com/example/repo/pull/1")
         self.assertEqual((left, right), (self.base, head))
         self.assertEqual([row["path"] for row in serve.changes(left, right)], ["pr.ts"])
+
+
+class CheckFileTests(unittest.TestCase):
+    """The page asks for check.json each time, so a check made after the scan shows without a new scan."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.enterContext(patch.object(serve, "OUT_DIR", self.folder))
+        self.enterContext(patch.object(serve.Handler, "log_message", lambda *args: None))
+        self.server = serve.ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def get(self, **headers):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/check.json", headers={name.replace("_", "-"): value for name, value in headers.items()})
+        response = connection.getresponse()
+        return response.status, response.headers, response.read()
+
+    def test_the_last_check_is_served_and_never_kept(self):
+        self.assertEqual(self.get()[0], 404)
+        for text in (b'{"specx": 1}', b'{"specx": 1, "ends_with": 0}'):
+            (self.folder / "check.json").write_bytes(text)
+            status, headers, body = self.get(Sec_Fetch_Site="same-origin")
+            self.assertEqual((status, body), (200, text))
+            self.assertIn("application/json", headers["Content-Type"])
+            self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_only_this_machine_and_this_page_get_it(self):
+        (self.folder / "check.json").write_text("{}")
+        self.assertEqual(self.get()[0], 200)
+        self.assertEqual(self.get(Host="a.example")[0], 403)
+        self.assertEqual(self.get(Sec_Fetch_Site="cross-site")[0], 403)
 
 
 if __name__ == "__main__":

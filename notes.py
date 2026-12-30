@@ -12,12 +12,15 @@ from difflib import get_close_matches
 
 SUFFIX = ".specx.md"
 ROOT_NOTE = "specx.md"
-# What each key holds.
+# What each key holds: a kind of value, or the only words it can be.
 KEYS = {
 	"about": str,
 	"package": str,
 	"may_import": list,
+	"may_import_types": list,
+	"known": list,
 	"only_tests": bool,
+	"circles": ("warn", "fail"),
 	"generated": list,
 	"own_images": list,
 }
@@ -78,6 +81,10 @@ def read_list(raw: str) -> list[str] | None:
 		items.append(unquote(item[1]))
 		at = item.end()
 	return items
+
+
+def fits(value: str | bool | list[str] | None, kind: type | tuple[str, ...]) -> bool:
+	return value in kind if isinstance(kind, tuple) else type(value) is kind
 
 
 def unquote(text: str) -> str:
@@ -146,8 +153,8 @@ def read_front_matter(note: Note, lines: list[str]) -> None:
 				items = note.values[key] = {}
 			continue
 		value = read_value(raw)
-		if type(value) is not KEYS[key]:
-			note.problems.append((number, f"{key} has to be {EXPECTED[KEYS[key]]}, not: {raw}"))
+		if not fits(value, KEYS[key]):
+			note.problems.append((number, f"{key} has to be {EXPECTED.get(KEYS[key]) or ' or '.join(KEYS[key])}, not: {raw}"))
 			items = {}
 		else:
 			note.values[key] = dict.fromkeys(value, number) if isinstance(value, list) else value

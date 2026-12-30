@@ -8,72 +8,87 @@ import traceback
 from argparse import ArgumentParser
 from pathlib import Path
 
-from project import Project, git
+from project import COULD_NOT_CHECK, Project, as_json, could_not_check, git, in_order
 
-AGREES, DISAGREES, COULD_NOT_CHECK = 0, 1, 2
 # How many of the names that Specx could not follow are printed.
 LISTED = 10
-
-
-def cannot(why: str) -> int:
-	print(f"specx: {why}", file=sys.stderr)
-	return COULD_NOT_CHECK
 
 
 def count(number: int, thing: str) -> str:
 	return f"{number} {thing}{'' if number == 1 else 's'}"
 
 
-def check(folder: Path) -> int:
-	if not folder.is_dir():
-		return cannot(f"there is no folder {folder}")
-	top, why, _ = git(folder, "rev-parse", "--show-toplevel")
-	if not top.strip():
-		return cannot(f"{folder} is not a git checkout ({why or 'it has no working tree'})")
-	project = Project(Path(top.rstrip("\n")))
-	if project.git_error:
-		return cannot(f"git cannot list the files of {project.repo}: {project.git_error}")
-	if not (project.notes or project.problems or project.unread):
-		return cannot(f"{project.repo} has no notes to check. The README of Specx says how to write one.")
+def check(folder: Path, file: str | None) -> int:
+	"""Prints how the project that holds this folder stands. With a file, writes the same answer there, and "-" prints only that."""
+	top = folder
+	try:
+		if not folder.is_dir():
+			checked = could_not_check(folder, f"there is no folder {folder}")
+		else:
+			said, why, _ = git(folder, "rev-parse", "--show-toplevel")
+			top = Path(said.rstrip("\n"))
+			checked = Project(top).check() if said.strip() else could_not_check(folder, f"{folder} is not a git checkout ({why or 'it has no working tree'})")
+	except Exception:
+		# The file must not go on saying what an earlier check found.
+		traceback.print_exc()
+		checked = could_not_check(folder, "Specx stopped with an error")
+	if "could_not_check" in checked:
+		print(f"specx: {checked['could_not_check']}", file=sys.stderr)
+	elif file != "-":
+		print_check(checked, top)
+	if file == "-":
+		print(as_json(checked), end="")
+	elif file:
+		try:
+			Path(file).write_text(as_json(checked))
+		except OSError as error:
+			print(f"specx: cannot write {file}: {error.strerror}", file=sys.stderr)
+			return COULD_NOT_CHECK
+	return checked["ends_with"]
 
-	found, files, not_opened, unplaced = project.check()
-	for row in found:
-		print(f"{row['file']}:{row['line']}: {row['why']}")
-	for path in project.unread:
+
+def print_check(checked: dict, top: Path) -> None:
+	rules, left_out, counts = checked["rules"], checked["left_out"], checked["counts"]
+	known = in_order([row for rule in rules for row in rule["known"]])
+	warnings = in_order([row for rule in rules for row in rule["warnings"]])
+	# An import that breaks two rules says first that only a test may import the file.
+	found = in_order(checked["problems"] + [row for rule in sorted(rules, key=lambda rule: rule["kind"], reverse=True) for row in rule["broken"]])
+	# What fails the check comes last, where a terminal shows it.
+	for rows, label in ((known, "known: "), (warnings, "warning: "), (found, "")):
+		for row in rows:
+			print(f"{row['file']}:{row['line']}: {label}{row['why']}")
+	for path in left_out["unread"]:
 		print(f"{path}:1: could not be read, so it was not checked")
-	if unplaced:
-		print_unplaced(unplaced)
+	print_not_followed(left_out["not_followed"])
 
-	left_out = []
-	if project.unread:
-		left_out.append(f"{count(len(project.unread), 'path')} could not be read")
-	if unplaced:
-		left_out.append(f"{count(len(unplaced), 'import')} could not be checked")
-	if not_opened:
-		kinds = ", ".join(f"{number} {end}" for end, number in not_opened.most_common())
-		left_out.append(f"{count(sum(not_opened.values()), 'other source file')} not opened, because Specx reads only .ts and .tsx ({kinds})")
-	if not files:
-		result = "No code was checked, because no .ts or .tsx file was read"
+	also = []
+	if known:
+		also.append(f"{count(len(known), 'import')} known to break a rule")
+	if warnings:
+		also.append(count(len(warnings), "warning"))
+	if left_out["unread"]:
+		also.append(f"{count(len(left_out['unread']), 'path')} could not be read")
+	if left_out["not_followed"]:
+		also.append(f"{count(sum(row['times'] for row in left_out['not_followed']), 'import')} could not be checked")
+	if left_out["not_opened"]:
+		kinds = ", ".join(f"{number} {end}" for end, number in left_out["not_opened"].items())
+		also.append(f"{count(sum(left_out['not_opened'].values()), 'other source file')} not opened, because Specx reads only TypeScript and JavaScript ({kinds})")
+	if not counts["files"]:
+		said = "No code was checked, because no TypeScript or JavaScript file was read"
 	elif found:
-		result = count(len(found), "disagreement")
+		said = count(len(found), "disagreement")
 	else:
-		result = "No disagreement" if left_out else "Everything agrees"
-	print(f"{project.repo}: {count(len(project.notes), 'note')}, {count(len(project.rules()), 'rule')}, {count(files, 'TypeScript file')}. {'; '.join([result, *left_out])}.")
-	if found:
-		return DISAGREES
-	return COULD_NOT_CHECK if project.unread or not files else AGREES
+		said = "No disagreement" if also else "Everything agrees"
+	print(f"{top}: {count(counts['notes'], 'note')}, {count(counts['rules'], 'rule')}, {count(counts['files'], 'source file')}. {'; '.join([said, *also])}.")
 
 
-def print_unplaced(unplaced: list[tuple[str, str]]) -> None:
+def print_not_followed(names: list[dict]) -> None:
 	"""What the imports name, the most used first, each with the first place."""
-	places: dict[str, list[str]] = {}
-	for name, place in unplaced:
-		places.setdefault(name, []).append(place)
-	print("Not checked, because Specx cannot tell which file or package they mean:")
-	names = sorted(places, key=lambda name: -len(places[name]))
-	for name in names[:LISTED]:
-		first, *others = places[name]
-		print(f"  {name} in {first}{f' and {len(others)} more' if others else ''}")
+	if names:
+		print("Not checked, because Specx cannot tell which file or package they mean:")
+	for row in names[:LISTED]:
+		more = f" and {row['times'] - 1} more" if row["times"] > 1 else ""
+		print(f"  {row['name']} in {row['file']}:{row['line']}{more}")
 	if len(names) > LISTED:
 		print(f"  and {count(len(names) - LISTED, 'other name')}")
 
@@ -83,13 +98,14 @@ def main() -> int:
 	commands = parser.add_subparsers(dest="command", required=True)
 	command = commands.add_parser("check", help="compare a project's code with its notes", description="Ends with 0 when the code and the notes agree, 1 when they do not, and 2 when it could not check.")
 	command.add_argument("folder", nargs="?", default=".", type=Path, help="any folder of a git checkout (default: this one)")
+	command.add_argument("--json", metavar="FILE", help='also write how each rule stands to this file; "-" prints only that')
 	commands.add_parser("scan", help="read the project in specx.local.json and write the map")
 	command = commands.add_parser("serve", help="show the map on this machine")
 	command.add_argument("port", nargs="?")
 	args = parser.parse_args()
 	if args.command == "check":
 		try:
-			return check(args.folder)
+			return check(args.folder, args.json)
 		except Exception:
 			# Python would end with 1, which says that the code and the notes disagree.
 			traceback.print_exc()

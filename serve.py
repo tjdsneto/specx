@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from project import Project
-from scan import CONFIG, MAX_TEXT, OUT_DIR, PROJECT, REPO, extract_tables, is_secret, require_config
+from scan import CONFIG, MAX_TEXT, OUT_DIR, PROJECT, REPO, extract_tables, is_schema, is_secret, require_config
 
 
 def run(*args, timeout=15):
@@ -189,13 +189,13 @@ def impact(base, head, rows):
         paths = {row["path"], row["oldPath"]}
         for pkg in {project.package_of(path) for path in paths}:
             packages[pkg] = packages.get(pkg, 0) + 1
-        if any(path.endswith("schema.ts") for path in paths):
+        if any(is_schema(path) for path in paths):
             old, new, error = file_sides(base, head, row)
             if error:
                 schema_unavailable = True
                 continue
             def definitions(path, text):
-                if not path.endswith("schema.ts"):
+                if not is_schema(path):
                     return {}
                 return {
                     item["sql"]: {k: v for k, v in item.items() if k not in {"file", "line", "end"}}
@@ -231,7 +231,7 @@ COMPARISONS = OrderedDict()
 LOCK = Lock()
 ASSETS = {
     "/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
-    "/sources.json": ("sources.json", "application/json"),
+    "/sources.json": ("sources.json", "application/json"), "/check.json": ("check.json", "application/json"),
     "/review.js": ("review.js", "text/javascript"), "/review.css": ("review.css", "text/css"),
 }
 

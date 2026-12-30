@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a TypeScript project and write a clickable map next to this script.
+"""Read a TypeScript or JavaScript project and write a clickable map next to this script.
 
 First picture only: workspace imports, top-level symbols, Drizzle tables.
 Which project comes from specx.local.json (start from specx.example.json).
@@ -17,10 +17,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project import SOURCES, Project, external_name, is_test, line_of
+from project import LANGUAGES, ROOT, SETTINGS, SOURCES, Project, as_json, external_name, is_test, line_of
 
 OUT_DIR = Path(__file__).resolve().parent
-CONFIG_FILE = OUT_DIR / "specx.local.json"
+CONFIG_FILE = OUT_DIR / SETTINGS
 MAX_TEXT = 400_000
 
 
@@ -76,22 +76,7 @@ def walk_repo() -> tuple[list[Path], list[str]]:
 	return files, dirs
 
 
-LANGS = {
-	".ts": "TypeScript",
-	".tsx": "TypeScript",
-	".js": "JavaScript",
-	".mjs": "JavaScript",
-	".cjs": "JavaScript",
-	".py": "Python",
-	".sh": "Shell",
-	".php": "PHP",
-	".go": "Go",
-	".rb": "Ruby",
-	".rs": "Rust",
-	".css": "CSS",
-	".scss": "SCSS",
-	".vue": "Vue",
-}
+LANGS = {**LANGUAGES, ".css": "CSS", ".scss": "SCSS"}
 COMPOSE_FILES = (
 	"docker-compose.yml",
 	"docker-compose.yaml",
@@ -317,8 +302,11 @@ def read_text_source(path: Path) -> str | None:
 
 
 def walk_sources(files: list[Path]) -> list[str]:
-	"""Every TypeScript file, one git ignores too. The files of the check are added, so one the walk cannot reach is still named as not read."""
-	walked = [path for path in map(rel, files) if path.endswith(SOURCES) and not PROJECT.skip_source(path)]
+	"""Every TypeScript file, one git ignores too. JavaScript that git ignores stays closed, because it is built or downloaded, and there may be thousands.
+
+	The files of the check are added, so one the walk cannot reach is still named as not read.
+	"""
+	walked = [path for path in map(rel, files) if LANGUAGES.get(os.path.splitext(path)[1]) == "TypeScript" and not PROJECT.skip_source(path)]
 	return list(dict.fromkeys(walked + PROJECT.sources()))
 
 
@@ -556,6 +544,22 @@ def take_brace(text: str, start: int) -> tuple[str, int]:
 	return text[start + 1 :], len(text)
 
 
+def package_lists() -> list[dict]:
+	"""The lists of the rules, for a page that puts them in its own words. How each rule stands is in check.json."""
+	rows = []
+	for target, note in sorted(PROJECT.notes.items()):
+		label = note.values.get("package") or target or ROOT
+		if "may_import" in note.values:
+			rows.append({"package": label, "may_import": list(note.values["may_import"])})
+		if note.values.get("only_tests"):
+			rows.append({"package": label, "only_tests": True})
+	return rows + [{"package": name, "may_import": allowed} for name, allowed in PROJECT.package_rules.items()]
+
+
+def is_schema(path: str) -> bool:
+	return path.endswith(tuple(f"schema{end}" for end in SOURCES))
+
+
 def extract_tables(path: str, text: str, *, include_source: bool = False) -> list[dict]:
 	tables: list[dict] = []
 	cursor = 0
@@ -626,7 +630,8 @@ def extract_tables(path: str, text: str, *, include_source: bool = False) -> lis
 	return tables
 
 
-def scan() -> dict:
+def scan(checked: dict) -> tuple[dict, dict]:
+	"""The map and the text of each file. "checked" is the answer of PROJECT.check()."""
 	repo_files, repo_dirs = walk_repo()
 	raw_files: dict[str, dict] = {}
 	tables: list[dict] = []
@@ -639,7 +644,7 @@ def scan() -> dict:
 		reexports: list[tuple[str, str, str]] = []
 		imports: list[dict] = []
 		for item in PROJECT.imports(rel_path, text):
-			spec, kind, clause = item["specifier"], item.pop("kind"), item.pop("clause")
+			spec, kind, clause = item["specifier"], item["kind"], item["clause"]
 			if kind == "export" and clause.startswith("*"):
 				stars.append(spec)
 			elif kind == "export":
@@ -667,7 +672,7 @@ def scan() -> dict:
 			"_stars": stars,
 			"_reexports": reexports,
 		}
-		if rel_path.endswith("schema.ts"):
+		if is_schema(rel_path):
 			tables.extend(extract_tables(rel_path, text))
 
 	export_map = build_export_map(raw_files)
@@ -699,7 +704,7 @@ def scan() -> dict:
 			dst = item["package"]
 			names = [n["name"] for n in item["names"]]
 			reasons = PROJECT.why_not(info["path"], item)
-			for why in reasons:
+			for found in reasons:
 				outside.append(
 					{
 						"file": info["path"],
@@ -709,7 +714,8 @@ def scan() -> dict:
 						"specifier": item["specifier"],
 						"names": names,
 						"test": info["test"],
-						"why": why,
+						"why": found.why,
+						"known": found.known,
 					}
 				)
 			if item["external"] and item["package"] is None:
@@ -728,7 +734,7 @@ def scan() -> dict:
 			}
 			if reasons:
 				bucket["outside"] += 1
-				entry["why"] = reasons
+				entry["why"] = [found.why for found in reasons]
 			bucket["files"].append(entry)
 		info["imports"] = clean_imports
 		files_out.append({k: v for k, v in info.items() if not k.startswith("_")})
@@ -763,7 +769,7 @@ def scan() -> dict:
 	for item in PROJECT.packages:
 		pkg = item["name"]
 		pkg_files = [f for f in files_out if f["package"] == pkg]
-		# A folder with a note is on the map even when it has no TypeScript.
+		# A folder with a note is on the map even when it has no file that Specx opens.
 		if not pkg_files and item["path"].rstrip("/") not in PROJECT.notes:
 			continue
 		counts = external_counts.get(pkg, {})
@@ -803,10 +809,10 @@ def scan() -> dict:
 		"name": CONFIG.get("name", REPO.name),
 		"file_count": len(files_out),
 		"packages": packages,
-		"rules": PROJECT.rules(),
+		"rules": package_lists(),
 		"edges": edges,
 		"outside": outside,
-		"note_problems": PROJECT.problems,
+		"note_problems": checked["problems"],
 		"notes": {target: note.body for target, note in PROJECT.notes.items() if note.body},
 		"files": files_out,
 		"tree": tree,
@@ -859,7 +865,10 @@ def require_config() -> None:
 
 def main() -> None:
 	require_config()
-	graph, sources = scan()
+	# First, so it says the same as "specx check": the map opens more files.
+	checked = PROJECT.check()
+	graph, sources = scan(checked)
+	(OUT_DIR / "check.json").write_text(as_json(checked))
 	(OUT_DIR / "graph.json").write_text(json.dumps(graph, indent=2) + "\n")
 	(OUT_DIR / "sources.json").write_text(json.dumps(sources, separators=(",", ":")))
 	template = (OUT_DIR / "view.html").read_text()
@@ -867,10 +876,11 @@ def main() -> None:
 	page = template.replace("__GRAPH_JSON__", payload)
 	(OUT_DIR / "index.html").write_text(page)
 	outside = len(graph["outside"])
-	print(f"files {graph['file_count']}  tree {len(graph['tree'])}  tables {len(graph['tables'])}  outside-rule edges {outside}")
+	known = sum(row["known"] for row in graph["outside"])
+	print(f"files {graph['file_count']}  tree {len(graph['tree'])}  tables {len(graph['tables'])}  outside-rule edges {outside}{f' ({known} known)' if known else ''}")
 	if PROJECT.notes:
 		source = "the notes" if PROJECT.declared else CONFIG_FILE.name
-		print(f"notes {len(PROJECT.notes)}  problems in them {len(PROJECT.problems)}  packages and rules from {source}")
+		print(f"notes {len(PROJECT.notes)}  problems in them {len(checked['problems'])}  packages and rules from {source}")
 	for path in PROJECT.unread:
 		print(f"could not read {path}")
 	print(OUT_DIR / "index.html")
