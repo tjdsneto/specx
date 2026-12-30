@@ -243,15 +243,8 @@
 		text-align: left;
 		width: 100%;
 	}
-	.row b { font-weight: 620; display: block; font-size: 12px; word-break: break-all; }
+	.row b { font-weight: 620; display: block; font-size: 12px; overflow-wrap: anywhere; }
 	.why { display: block; color: var(--outside); font-size: 12px; margin-top: 2px; }
-	.rules { display: flex; flex-direction: column; gap: 6px; }
-	.rule {
-		background: var(--bg);
-		border-radius: 8px;
-		padding: 7px 8px;
-		font-size: 12px;
-	}
 	.stage-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 	#viewport {
 		flex: 1;
@@ -494,14 +487,59 @@
 		background: var(--card);
 	}
 	.table-detail h3 { margin: 0 0 4px; font-size: 14px; }
-	.rules-page {
+	.rules-page { display: block; overflow: auto; padding: 20px 24px 64px; }
+	.rules-page:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+	.rules-page > * { max-width: 780px; }
+	.rules-page [id] { scroll-margin-top: 16px; }
+	.rules-page h2:not(.verdict) { margin: 32px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+	.rules-page .verdict { font-size: 20px; line-height: 1.25; font-weight: 650; letter-spacing: -0.02em; text-transform: none; color: var(--ink); margin: 0; text-wrap: balance; }
+	.rules-page p { margin: 8px 0 0; max-width: 75ch; }
+	.rules-page a { color: var(--accent); text-underline-offset: 2px; }
+	.rules-page :is(a, summary, .row):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+	.rules-page pre { margin: 8px 0 0; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.rules-page .outside { margin-top: 12px; }
+	.rules-page details .row { background: none; border-color: var(--line); }
+	.rules-page details .why { color: var(--ink); }
+	.rules-wait { animation: rules-wait 0s 0.2s both; }
+	@keyframes rules-wait { from { visibility: hidden; } }
+	.rules { list-style: none; margin: 0; padding: 0; }
+	.rule {
 		display: grid;
-		grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr);
-		gap: 28px;
-		padding: 20px 24px 40px;
-		overflow: auto;
-		align-content: start;
+		grid-template-columns: minmax(60px, max-content) minmax(0, 1fr);
+		gap: 6px 12px;
+		align-items: baseline;
+		padding: 12px 0;
+		border-bottom: 1px solid var(--line);
+		overflow-wrap: anywhere;
 	}
+	.rule.plain { grid-template-columns: minmax(0, 1fr); }
+	.rule h3 { display: inline; font-size: inherit; font-weight: 650; margin: 0; }
+	.state {
+		justify-self: start;
+		padding: 1px 8px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 620;
+		overflow-wrap: normal;
+	}
+	.state.broken { background: var(--outside); border-color: var(--outside); color: white; }
+	.state.known { background: #e4dfd4; border-color: #cfc6b8; }
+	.state.warns { background: #fff1cf; border-color: #d7a65a; color: #633d0a; }
+	.state.holds { color: var(--accent); }
+	.places { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+	.places.broken { background: var(--outside-soft); border-color: #f0d2c4; }
+	.places.warns { background: #fff8e6; border-color: #e6cd9c; }
+	.places .why { margin: 0; max-width: none; }
+	.places:not(.broken) .why { color: var(--ink); }
+	.places ul { list-style: none; margin: 0; padding: 0; }
+	.places .pkg-src { padding: 4px 0; }
+	.rules-page .pkg-src { font-size: inherit; text-decoration-color: currentColor; }
+	.rules-page :is(a, .pkg-src):hover { text-decoration-thickness: 2px; }
+	.rules-page ul.plain { margin-top: 4px; }
+	.rules-page ul.plain li { padding: 4px 0; border: 0; }
+	.rules-page summary { width: fit-content; margin-top: 8px; padding: 4px 0; cursor: pointer; }
+	.rules-page summary:hover { color: var(--accent); }
 	.info-page { display: block; overflow: auto; padding: 28px 32px 64px; }
 	.info-page h2 { font-size: 28px; font-weight: 650; margin: 0; letter-spacing: -0.03em; text-transform: none; color: var(--ink); }
 	.info-ver {
@@ -587,6 +625,28 @@
 	.pkg-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.dep-panel[hidden] { display: none !important; }
 	.sidebar.right .tree { flex: 1; }
+	.skip:not(:focus) { position: absolute; clip-path: inset(50%); }
+	.skip { padding: 8px 14px; color: var(--accent); }
+	:is(.skip, .editor-bar .path):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+	/* A narrow window: one column, and no file tree beside the rules. */
+	@media (max-width: 760px) {
+		.menu { flex-wrap: wrap; height: auto; padding: 8px 12px; row-gap: 8px; }
+		.menu nav { flex-wrap: wrap; order: 1; width: 100%; }
+		.menu .search { flex: 1; width: auto; }
+		.body { flex-direction: column; overflow: auto; }
+		.sidebar, .detail { width: auto; border-inline: 0; border-bottom: 1px solid var(--line); }
+		#sidebar-files { max-height: 30%; }
+		.body:has(#page-rules:not([hidden])) #sidebar-files { display: none; }
+		.stage-wrap { flex: 1 0 70%; min-height: 0; }
+		.detail { overflow: visible; }
+		.editor-bar { flex-wrap: wrap; height: auto; }
+		.editor-bar .path { width: 100%; }
+		.rules-page { padding: 16px 12px 48px; }
+		.rule { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (pointer: coarse) {
+		.places .pkg-src, .rules-page summary { padding: 12px 0; }
+	}
 </style>
 <link rel="stylesheet" href="review.css">
 </head>
@@ -608,6 +668,7 @@
 	</header>
 	<div class="body">
 		<aside class="sidebar" id="sidebar-files">
+			<a class="skip" href="#stage">Skip the file tree</a>
 			<div class="explorer-head">
 				<span>Explorer</span>
 				<button type="button" class="icon-btn" id="collapse-all" title="Collapse all" aria-label="Collapse all">
@@ -624,7 +685,7 @@
 			</div>
 			<div class="tree" id="tree"></div>
 		</aside>
-		<div class="stage-wrap">
+		<div class="stage-wrap" id="stage">
 			<div class="page" id="page-map">
 				<div id="viewport">
 					<div id="world">
@@ -640,7 +701,7 @@
 				</div>
 				<div id="editor" hidden>
 					<div class="editor-bar">
-						<span class="path" id="editor-path"></span>
+						<span class="path" id="editor-path" tabindex="-1"></span>
 						<span class="spacer"></span>
 						<button type="button" id="fold-all">Fold all</button>
 						<button type="button" id="fold-1">Fold 1</button>
@@ -730,15 +791,9 @@
 					</section>
 				</div>
 			</div>
-			<div class="page rules-page" id="page-rules" hidden>
-				<section>
-					<h2>Outside the rules</h2>
-					<div class="outside" id="outside"></div>
-				</section>
-				<section>
-					<h2>What each package may import</h2>
-					<div class="rules" id="rules"></div>
-				</section>
+			<div class="page rules-page" id="page-rules" role="region" aria-label="Rules" tabindex="0" hidden>
+				<div id="rules-status" role="status"><p class="muted rules-wait">Reading the last check…</p></div>
+				<div id="rules-body"></div>
 			</div>
 		</div>
 		<aside class="detail" id="detail"></aside>
@@ -995,6 +1050,7 @@ function showPage(name) {
 		requestAnimationFrame(fitIfUnseen);
 	}
 	if (name === "db" && !dbFitted) requestAnimationFrame(fitDb);
+	if (name === "rules") loadCheck();
 }
 
 let fitted = Boolean(saved.cam);
@@ -1003,23 +1059,6 @@ function fitIfUnseen() {
 	fitted = true;
 	fit();
 	save();
-}
-
-function renderOutside() {
-	const host = document.getElementById("outside");
-	if (!disagreements.length) {
-		host.innerHTML = `<p class="muted">Every workspace import sits inside the current rules.</p>`;
-		return;
-	}
-	host.innerHTML = disagreements.map((row) => `
-		<button type="button" class="row" data-file="${esc(row.file)}">
-			<b>${esc(row.file)}:${row.line}</b>
-			<span class="why">${esc(row.why)}</span>
-		</button>
-	`).join("");
-	host.querySelectorAll(".row").forEach((btn) => {
-		btn.addEventListener("click", () => select({ type: "file", path: btn.dataset.file }));
-	});
 }
 
 function manifestFile(from) {
@@ -1150,12 +1189,256 @@ function renderProject() {
 	showDepTab("runtime");
 }
 
-function renderRules() {
-	document.getElementById("rules").innerHTML = DATA.rules.map((rule) => `
-		<div class="rule"><b>${esc(rule.package)}</b>
-			<span class="muted"> ${rule.only_tests ? "may be imported only by a test" : `may import ${rule.may_import.length ? esc(rule.may_import.join(", ")) : "no other workspace package"}`}</span>
+/** The format of check.json that this page reads. */
+const CHECK_FORMAT = 1;
+const CHECK_COMMAND = "./specx check <folder> --json check.json";
+const HOW_TO_CHECK = "in the folder of Specx, with the folder of your project in place of <folder>. Then open Rules again.";
+const STATES = { broken: "Broken", known: "Known", warns: "Warns", holds: "Holds" };
+/** How many places a list shows before it folds the rest. */
+const SHOWN = 10;
+/** Without its seconds, so a check up to a minute later may be the one the scan made. */
+const SCANNED = new Date(DATA.scanned_at.replace(" UTC", "Z").replace(" ", "T"));
+let checkText = null;
+
+function setupRules() {
+	document.getElementById("page-rules").addEventListener("click", (event) => {
+		const button = event.target.closest("[data-file]");
+		if (!button) return;
+		select({ type: "file", path: button.dataset.file, line: Number(button.dataset.line) });
+		// The button is hidden with its page, so the keyboard goes on from the file it opened.
+		document.getElementById("editor-path").focus();
+	});
+}
+
+/** Read each time the page opens, because a check runs more often than a scan. */
+async function loadCheck() {
+	let response, text, check;
+	try {
+		response = await fetch("check.json");
+		text = await response.text();
+	} catch {
+		if (checkText) showCheck(JSON.parse(checkText), checkText, "The Specx server does not answer, so this is the last check it sent.");
+		else showScan("The Specx server does not answer", "The check comes from it. Run this in the folder of Specx, then open Rules again:", "./specx serve");
+		return;
+	}
+	if (response.status === 404) {
+		showScan("There is no check to show yet", `Run this ${HOW_TO_CHECK}`);
+		return;
+	}
+	try {
+		check = JSON.parse(text);
+		if (check.specx === CHECK_FORMAT) {
+			if (check.could_not_check) showScan("The last check could not be made", `Specx said: ${check.could_not_check}`, CHECK_COMMAND, `When that is solved, run this ${HOW_TO_CHECK}`);
+			else showCheck(check, text);
+			return;
+		}
+	} catch (error) {
+		console.error(error);
+		check = null;
+	}
+	const again = `Make it again ${HOW_TO_CHECK}`;
+	if (check && check.specx) showScan("This page cannot read the check", `check.json is in format ${check.specx}, and this page reads format ${CHECK_FORMAT}. ${again}`);
+	else showScan("The check could not be read", `check.json is cut short, or it is not the result of a check. ${again}`);
+}
+
+function count(number, one, many = `${one}s`) {
+	return `${number.toLocaleString()} ${number === 1 ? one : many}`;
+}
+
+function sentence(parts) {
+	return new Intl.ListFormat("en").format(parts);
+}
+
+function dateText(date) {
+	return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function agoText(date) {
+	const minutes = Math.floor((Date.now() - date) / 60000);
+	if (minutes < 1) return "just now";
+	const [size, unit] = minutes < 60 ? [1, "minute"] : minutes < 1440 ? [60, "hour"] : [1440, "day"];
+	return new Intl.RelativeTimeFormat("en").format(-Math.floor(minutes / size), unit);
+}
+
+/** A long path breaks after a slash, not in the middle of a name. */
+function breakable(text) {
+	return esc(text).replace(/\//g, "/<wbr>");
+}
+
+function placeLink({ file, line }) {
+	return `<button type="button" class="pkg-src" data-file="${esc(file)}" data-line="${esc(line)}">${breakable(file)}:${esc(line)}</button>`;
+}
+
+/** Places with the same reason share it, so a long reason is read once. */
+function placesHtml(places, state) {
+	return [...Map.groupBy(places, (place) => place.why)].map(([why, group]) => `
+		<div class="places ${state}">
+			<p class="why">${esc(why)}</p>
+			<ul>${group.map((place) => `<li>${placeLink(place)}</li>`).join("")}</ul>
 		</div>
 	`).join("");
+}
+
+function foldRest(rows, render, one, many) {
+	const cut = rows.length > SHOWN + 2 ? SHOWN : rows.length;
+	const rest = rows.slice(cut);
+	return render(rows.slice(0, cut)) + (rest.length ? `<details><summary>Show ${count(rest.length, one, many)}</summary>${render(rest)}</details>` : "");
+}
+
+function ruleHtml(rule, id) {
+	const { broken = [], known = [], warnings = [], not_followed: lost } = rule;
+	// The settings of Specx are not a file of the project, so there is nothing to open.
+	const note = rule.note === "specx.local.json" ? `<span class="muted">${esc(rule.note)}</span>` : rule.note ? placeLink({ file: rule.note, line: rule.line }) : "";
+	const circle = rule.kind === "circles";
+	const [fresh, warning] = circle ? ["circle", "circle"] : ["new place", "warning"];
+	// A short known list is open only when nothing new needs the room.
+	const open = !broken.length && known.length <= SHOWN / 2;
+	return `
+		<li class="rule">
+			<span class="state ${STATES[rule.state] ? rule.state : ""}" id="${id}-state">${esc(STATES[rule.state] || rule.state)}</span>
+			<div>
+				<h3 id="${id}" aria-labelledby="${id}-state ${id}">${rule.about === "." ? "the whole project" : breakable(rule.about)}</h3><span>: ${esc(rule.says)}</span>
+				${note}
+				${rule.by && rule.by !== "specx" ? `<p class="muted">Checked by ${esc(rule.by)}</p>` : ""}
+				${broken.length ? `<p>${count(broken.length, fresh)}</p>${foldRest(broken, (rows) => placesHtml(rows, "broken"), `more ${fresh}`)}` : ""}
+				${warnings.length ? `<p>${count(warnings.length, warning)}</p>${foldRest(warnings, (rows) => placesHtml(rows, "warns"), `more ${warning}`)}` : ""}
+				${known.length ? `<details${open ? " open" : ""}><summary>${count(known.length, "known place")}</summary>${placesHtml(known, "known")}</details>` : ""}
+				${rule.files === 0 ? `<p class="muted">No file that was read falls under this rule.</p>` : ""}
+				${lost ? `<p class="muted">${count(lost, "import")} here could not be followed, so nobody knows if ${lost === 1 ? "it keeps" : "they keep"} this rule.</p>` : ""}
+			</div>
+		</li>
+	`;
+}
+
+function verdict(rules, problems, files, leftOut) {
+	const total = rules.length;
+	const broken = rules.filter((rule) => rule.state === "broken").length;
+	const notes = problems.length ? `the notes have ${count(problems.length, "problem")}` : "";
+	if (!total) return notes ? `No rule is in force, and ${notes}` : "This project has no rules yet";
+	if (!files) return "No code was checked, because no source file was read";
+	if (broken) {
+		const some = total === 1 ? "The only rule is" : `${broken} of ${total} rules ${broken === 1 ? "is" : "are"}`;
+		return `${some} broken by something new${notes && `, and ${notes}`}`;
+	}
+	if (notes) return `Nothing new breaks a rule, but ${notes}`;
+	if (rules.some((rule) => rule.state !== "holds")) return "Nothing new breaks a rule";
+	return `${total === 1 ? "The only rule holds" : `All ${total} rules hold`}${leftOut.length ? " in the code that was read" : ""}`;
+}
+
+/** How the rules that nothing new breaks stand. The row says it when there is only one rule. */
+function otherRules(rules) {
+	const number = (state) => rules.filter((rule) => rule.state === state).length;
+	const [broken, known, warns, holds] = Object.keys(STATES).map(number);
+	const parts = [
+		known && `${known} ${known === 1 ? "is" : "are"} broken only in known places`,
+		warns && `${warns} ${warns === 1 ? "warns" : "warn"}`,
+		holds && `${holds} ${holds === 1 ? "holds" : "hold"}`,
+	].filter(Boolean);
+	if (rules.length < 2 || holds === rules.length || !parts.length) return "";
+	return `${broken ? "Of the others" : `Of ${rules.length} rules`}, ${sentence(parts)}.`;
+}
+
+function leftOutParts({ unread, not_followed, not_opened }) {
+	const imports = not_followed.reduce((sum, row) => sum + row.times, 0);
+	const files = Object.values(not_opened).reduce((sum, number) => sum + number, 0);
+	return [
+		unread.length && `${count(unread.length, "path")} could not be read`,
+		imports && `${count(imports, "import")} could not be followed`,
+		files && `${count(files, "source file was", "source files were")} not opened`,
+	].filter(Boolean);
+}
+
+function leftOutHtml({ unread, not_followed, not_opened }) {
+	const kinds = Object.entries(not_opened).sort((a, b) => b[1] - a[1]);
+	const lost = [...not_followed].sort((a, b) => b.times - a.times);
+	const list = (rows) => `<ul class="plain">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`;
+	const rows = [
+		unread.length && ["Could not be read", "Files or folders that Specx could not open.",
+			foldRest(unread.map(breakable), list, "more path")],
+		lost.length && ["Could not be followed", "Imports that name a file or a package Specx cannot find.",
+			foldRest(lost.map((row) => `<code>${breakable(row.name)}</code> ${row.times === 1 ? "once, in" : `${count(row.times, "time")}, first in`} ${placeLink(row)}`), list, "more name")],
+		kinds.length && ["Not opened", "Source files of a kind that Specx does not read.",
+			list(kinds.map(([end, number]) => `${count(number, "file")} ending in <code>${esc(end)}</code>`))],
+	].filter(Boolean);
+	if (!rows.length) return `<p class="muted">Nothing. Every source file was read, except what git ignores and what the notes list as generated.</p>`;
+	return `<ul class="rules">${rows.map(([title, why, items]) => `
+		<li class="rule plain"><div><h3>${title}</h3> <span class="muted">${why}</span>${items}</div></li>
+	`).join("")}</ul>`;
+}
+
+const FIRST_RULE = `
+	<p>A rule is written in a note that the project keeps beside its code. This one, in <code>web.specx.md</code> beside the folder <code>web</code>, says what the files in it may import:</p>
+	<pre><code>---
+about: web
+may_import: ["@my-app/shared"]
+---</code></pre>
+	<p>The README of Specx has every kind of rule. Run the check again after you write one.</p>
+`;
+
+function showCheck(check, text, notice = "") {
+	const { problems, counts } = check;
+	const rules = counts.files ? check.rules : check.rules.map((rule) => ({ ...rule, state: "Not checked" }));
+	const leftOut = leftOutParts(check.left_out);
+	const checked = new Date(check.checked_at);
+	const at = check.commit ? `, at commit <code>${esc(check.commit)}</code>${check.changed ? ", with changes that are not committed" : ""}` : "";
+	const others = otherRules(rules);
+	const status = `
+		<h2 class="verdict">${verdict(rules, problems, counts.files, leftOut)}</h2>
+		${others && `<p>${others}</p>`}
+		<p class="muted">Checked ${count(counts.files, "file")} of ${esc(check.project)} ${agoText(checked)} (${dateText(checked)})${at}.</p>
+		${leftOut.length ? `<p><a href="#rules-left-out">Not everything was looked at</a>: ${sentence(leftOut)}.</p>` : ""}
+		${checked - SCANNED > 60000 ? `<p>The map, and the code it opens, are from an older scan (${dateText(SCANNED)}), so they can differ from this. Run <code>./specx scan</code> to read them again.</p>` : ""}
+		${notice && `<p>${notice}</p>`}
+	`;
+	const order = Object.keys(STATES);
+	const rows = rules.map((rule, index) => ({ rule, html: ruleHtml(rule, `rule-${index}`) }))
+		.sort((a, b) => order.indexOf(a.rule.state) - order.indexOf(b.rule.state));
+	const broken = rows.filter(({ rule }) => rule.state === "broken");
+	const rest = rows.filter(({ rule }) => rule.state !== "broken");
+	const list = (title, items) => items.length ? `<h2>${title}</h2><ul class="rules">${items.map(({ html }) => html).join("")}</ul>` : "";
+	const body = `
+		${rules.length ? "" : FIRST_RULE}
+		${list("Broken by something new", broken)}
+		${problems.length ? `<h2>Problems in the notes</h2>${foldRest(problems, (items) => placesHtml(items, "broken"), "more problem")}` : ""}
+		${list(broken.length ? "The other rules" : "The rules", rest)}
+		${leftOut.length || (rules.length && counts.files) ? `<h2 id="rules-left-out" tabindex="-1">Not looked at</h2>${leftOutHtml(check.left_out)}` : ""}
+	`;
+	document.getElementById("rules-status").innerHTML = status;
+	// The same check again keeps the lists that were opened, and the place on the page.
+	if (text !== checkText) document.getElementById("rules-body").innerHTML = body;
+	checkText = text;
+}
+
+/** Without a check, the page says how to make one and shows what the scan found. */
+function showScan(title, why, command = CHECK_COMMAND, how = "") {
+	checkText = null;
+	const nothing = !disagreements.length && !DATA.rules.length;
+	document.getElementById("rules-status").innerHTML = `
+		<h2 class="verdict">${title}</h2>
+		<p>${esc(why)}</p>
+		${how && `<p>${esc(how)}</p>`}
+		<pre><code>${esc(command)}</code></pre>
+		<p class="muted">Until then, this is what the scan of ${dateText(SCANNED)} found${nothing ? ": this project has no rules yet" : ""}.</p>
+	`;
+	const rows = (known) => disagreements.filter((row) => Boolean(row.known) === known).map((row) => `
+		<button type="button" class="row" data-file="${esc(row.file)}" data-line="${esc(row.line)}">
+			<b>${breakable(row.file)}:${esc(row.line)}</b>
+			<span class="why">${esc(row.why)}</span>
+		</button>
+	`);
+	const [fresh, known] = [rows(false), rows(true)];
+	const rules = DATA.rules.map((rule) => `
+		<li class="rule plain"><div><h3>${breakable(rule.package)}</h3>
+			<span class="muted">${rule.only_tests ? "may be imported only by a test" : `may import ${rule.may_import.length ? esc(rule.may_import.join(", ")) : "no other workspace package"}`}</span></div>
+		</li>
+	`).join("");
+	document.getElementById("rules-body").innerHTML = nothing ? FIRST_RULE : `
+		<h2>Outside the rules</h2>
+		${fresh.length ? `<div class="outside">${fresh.join("")}</div>` : `<p class="muted">${known.length ? "Nothing new." : "Every workspace import sits inside the current rules."}</p>`}
+		${known.length ? `<details><summary>${count(known.length, "known place")}</summary><div class="outside">${known.join("")}</div></details>` : ""}
+		<h2>What each package may import</h2>
+		${rules ? `<ul class="rules">${rules}</ul>` : `<p class="muted">The scan found no rule.</p>`}
+	`;
 }
 
 function buildTree() {
@@ -1745,12 +2028,16 @@ function symbolAt(file, line) {
 	return hits[0] || null;
 }
 
+function inScan(path) {
+	return (DATA.tree || []).includes(path);
+}
+
 function renderEditor() {
 	const body = document.getElementById("editor-body");
 	const file = fileByPath[editorPath] || { path: editorPath, symbols: [] };
 	const source = SOURCES && SOURCES[editorPath];
 	if (source == null) {
-		body.innerHTML = `<p class="tree-empty">${SOURCES ? "This file is listed. It is over 400KB, not text, or inside a tree too large to load." : "Loading the file…"}</p>`;
+		body.innerHTML = `<p class="tree-empty">${!SOURCES ? "Loading the file…" : inScan(editorPath) ? "This file is listed. It is over 400KB, not text, or inside a tree too large to load." : "The scan did not see this file. Run ./specx scan to read the project again."}</p>`;
 		return;
 	}
 	const highlighted = highlightLines(source);
@@ -1762,7 +2049,7 @@ function renderEditor() {
 		const starters = file.symbols.filter((symbol) => symbol.fold && symbol.line === line);
 		const open = starters.some((symbol) => !folded.has(foldKey(file.path, symbol.line)));
 		const collapsed = starters.some((symbol) => folded.has(foldKey(file.path, symbol.line)));
-		const marked = file.symbols.some((symbol) => active && symbol.name === active && line >= symbol.line && line <= symbol.end);
+		const marked = (selected && selected.line === line) || file.symbols.some((symbol) => active && symbol.name === active && line >= symbol.line && line <= symbol.end);
 		const fold = starters.length
 			? `<button type="button" class="fold${open && !collapsed ? " open" : ""}" data-fold="${line}" title="${collapsed ? "Unfold" : "Fold"}">${FOLD_CHEVRON}</button>`
 			: `<span class="fold-gap"></span>`;
@@ -1950,7 +2237,7 @@ function showFile(path, symbol) {
 			<h3>${esc(path.split("/").pop())}</h3>
 			<p class="role">${esc(path)}</p>
 			${noteText(path)}
-			<p class="muted">In the tree. The map still follows the TypeScript.</p>
+			<p class="muted">${inScan(path) ? "In the tree. The map follows only TypeScript and JavaScript." : "The scan did not see this file."}</p>
 		`;
 		return;
 	}
@@ -2135,8 +2422,6 @@ function setupPages() {
 }
 
 for (const name of Object.keys(buildTree().dirs)) openDirs.add(name);
-renderOutside();
-renderRules();
 renderProject();
 renderTree();
 renderTables();
@@ -2146,6 +2431,7 @@ renderMap();
 setupCamera();
 setupSearch();
 setupPages();
+setupRules();
 setupEditor();
 detail.innerHTML = `<h3>Map</h3><p class="role">The base sits at the top. A line joins a package to the workspace package it imports. Rust is an import outside the rules.</p>`;
 requestAnimationFrame(fitIfUnseen);
